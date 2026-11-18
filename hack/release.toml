@@ -12,7 +12,7 @@ match_deps = "^github.com/(talos-systems/[a-zA-Z0-9-]+)$"
 ignore_deps = ["github.com/siderolabs/cluster-api-bootstrap-provider-talos"]
 
 # previous release
-previous = "v0.11.0"
+previous = "v0.11.1"
 
 pre_release = false
 
@@ -21,31 +21,26 @@ preface = """\
 
 [notes]
 
-[notes.a-rotated-infra]
-    title = "In-place updates after an infrastructure template rotation"
+[notes.a-restrict-join]
+    title = "Restricting which machines can join"
         description = """\
-A control plane machine whose InfraMachine was cloned from a superseded infrastructure template
-is now offered to the in-place update extension instead of always being replaced. Its
-InfraMachine is rebuilt from the current template, keeping the fields the infrastructure provider
-set on the machine: the contract's `spec.providerID` and, per kind, a known list (TinkerbellMachine:
-`spec.hardwareName`). For other kinds a rotated template still means a replacement. The extension
-decides as for any other change; with the bootstrap provider v0.10.2, a TinkerbellMachine change
-to `tasks`, `templateInline`, `templateRef`, `hardwareAffinity` or `bootOptions` is absorbed and
-the machine is not re-imaged. The rebuilt InfraMachine is written with a merge patch, so the old
-template's fields are removed even when an earlier create still co-owns them, and its cloned-from
-annotations are re-stamped.
+`controlPlaneConfig.controlplane` accepts `restrictJoin`, the bootstrap provider v0.11 field that
+ties joining Kubernetes to a living Cluster API Machine. Each control plane machine's kubelet then
+registers its Node with the Machine's UID as the label `bootstrap.cluster.x-k8s.io/talos-join-id`,
+and the admission policy the bootstrap provider keeps in the workload cluster admits it only
+while that Machine lives. Control plane machines keep the cluster-wide bootstrap token, which
+they define.
+
+Without the field, a cluster whose workers set `restrictJoin` admits control plane machines by
+the name of their existing Node, and its policy only warns while a new control plane machine
+joins. The bootstrap provider absorbs the change in place, so setting it does not replace the
+control plane machines. The field has no v1alpha3 counterpart and is carried through conversion
+like `imageFactory`.
 """
 
-[notes.b-uptodate]
-    title = "UpToDate condition message"
-        description = """\
-The `UpToDate` condition of an outdated control plane machine says which check it fails: its
-Kubernetes version, its InfraMachine (with the template it was cloned from and the one
-required), or its TalosConfig.
-"""
-
-[notes.c-deps]
+[notes.b-deps]
     title = "Dependencies"
         description = """\
-No dependency updates.
+The bootstrap provider (`github.com/sidero-community/cluster-api-bootstrap-provider-talos`) is
+updated from v0.10.0 to v0.11.1.
 """
