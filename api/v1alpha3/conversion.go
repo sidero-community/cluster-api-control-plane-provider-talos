@@ -75,6 +75,8 @@ func (src *TalosControlPlane) ConvertTo(dstRaw conversion.Hub) error {
 		// The bootstrap provider's v1alpha3 spec has no imageFactory, so the embedded block
 		// only survives a round trip through the stash.
 		dst.Spec.ControlPlaneConfig.ControlPlaneConfig.ImageFactory = restored.Spec.ControlPlaneConfig.ControlPlaneConfig.ImageFactory
+		// Nor has it restrictJoin.
+		dst.Spec.ControlPlaneConfig.ControlPlaneConfig.RestrictJoin = restored.Spec.ControlPlaneConfig.ControlPlaneConfig.RestrictJoin
 		dst.Spec.MachineTemplate.ObjectMeta = restored.Spec.MachineTemplate.ObjectMeta
 		dst.Spec.MachineTemplate.Spec.ReadinessGates = restored.Spec.MachineTemplate.Spec.ReadinessGates
 		dst.Spec.MachineTemplate.Spec.Deletion = restored.Spec.MachineTemplate.Spec.Deletion
@@ -147,9 +149,10 @@ func Convert_v1alpha3_TalosConfigSpec_To_v1beta1_TalosConfigSpec(in *cabptv1alph
 	return nil
 }
 
-// Convert_v1beta1_TalosConfigSpec_To_v1alpha3_TalosConfigSpec is the inverse. It is lossy in one
-// field: v1beta1 imageFactory (the Talos Image Factory schematic) has no v1alpha3 counterpart and
-// is dropped here; TalosControlPlane.ConvertTo restores it from the conversion-data annotation.
+// Convert_v1beta1_TalosConfigSpec_To_v1alpha3_TalosConfigSpec is the inverse. It is lossy in two
+// fields: v1beta1 imageFactory (the Talos Image Factory schematic) and restrictJoin have no
+// v1alpha3 counterpart and are dropped here; TalosControlPlane.ConvertTo restores them from the
+// conversion-data annotation.
 func Convert_v1beta1_TalosConfigSpec_To_v1alpha3_TalosConfigSpec(in *cabptv1beta1.TalosConfigSpec, out *cabptv1alpha3.TalosConfigSpec, _ apimachineryconversion.Scope) error {
 	out.TalosVersion = in.TalosVersion
 	out.GenerateType = in.GenerateType

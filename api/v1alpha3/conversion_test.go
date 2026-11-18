@@ -24,12 +24,13 @@ import (
 // v1alpha3 API embeds the bootstrap provider's v1alpha3 shape and the v1beta1 API embeds its
 // v1beta1 shape, bridged by hand-written conversions.
 //
-// The two shapes are field-identical except for v1beta1's imageFactory, so a field added to one
+// The two shapes are field-identical except for v1beta1's imageFactory and restrictJoin, so a field added to one
 // and forgotten in the conversion would be dropped silently rather than failing to compile. These
 // tests fuzz every field instead of asserting on a fixed example so that such a field is caught
-// when it appears rather than after it has already lost someone's configuration. imageFactory is
-// the known exception: it cannot survive the spec-level round trip and is covered by the
-// object-level test below, which exercises the conversion-data annotation that carries it.
+// when it appears rather than after it has already lost someone's configuration. imageFactory and
+// restrictJoin are the known exceptions: they cannot survive the spec-level round trip and are
+// covered by the object-level test below, which exercises the conversion-data annotation that
+// carries them.
 const conversionFuzzIterations = 200
 
 func TestTalosConfigSpecRoundTripsFromV1Alpha3(t *testing.T) {
@@ -66,8 +67,9 @@ func TestTalosConfigSpecRoundTripsFromV1Beta1(t *testing.T) {
 
 		filler.Fill(&start)
 
-		// v1alpha3 has no imageFactory; TalosControlPlane.ConvertTo restores it, see below.
+		// v1alpha3 has neither field; TalosControlPlane.ConvertTo restores them, see below.
 		start.ImageFactory = nil
+		start.RestrictJoin = false
 
 		var spoke cabptv1alpha3.TalosConfigSpec
 
@@ -81,9 +83,9 @@ func TestTalosConfigSpecRoundTripsFromV1Beta1(t *testing.T) {
 	}
 }
 
-// imageFactory exists only in the hub's embedded specs. A TalosControlPlane converted down to
-// v1alpha3 and back must carry both blocks through the conversion-data annotation.
-func TestTalosControlPlaneRoundTripPreservesImageFactory(t *testing.T) {
+// imageFactory and restrictJoin exist only in the hub's embedded spec. A TalosControlPlane
+// converted down to v1alpha3 and back must carry them through the conversion-data annotation.
+func TestTalosControlPlaneRoundTripPreservesHubOnlyConfigFields(t *testing.T) {
 	t.Parallel()
 
 	block := func(ext string) *cabptv1beta1.ImageFactorySpec {
@@ -100,7 +102,7 @@ func TestTalosControlPlaneRoundTripPreservesImageFactory(t *testing.T) {
 		Spec: cpv1beta1.TalosControlPlaneSpec{
 			Version: "v1.34.0",
 			ControlPlaneConfig: cpv1beta1.ControlPlaneConfig{
-				ControlPlaneConfig: cabptv1beta1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.14", ImageFactory: block("siderolabs/intel-ucode")},
+				ControlPlaneConfig: cabptv1beta1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.14", ImageFactory: block("siderolabs/intel-ucode"), RestrictJoin: true},
 			},
 		},
 	}
@@ -114,6 +116,7 @@ func TestTalosControlPlaneRoundTripPreservesImageFactory(t *testing.T) {
 	require.NoError(t, spoke.ConvertTo(restored))
 
 	require.Equal(t, hub.Spec.ControlPlaneConfig.ControlPlaneConfig.ImageFactory, restored.Spec.ControlPlaneConfig.ControlPlaneConfig.ImageFactory)
+	require.True(t, restored.Spec.ControlPlaneConfig.ControlPlaneConfig.RestrictJoin)
 }
 
 // v1alpha3 still carries `init`; the hub does not, so it is dropped on the way up and restored

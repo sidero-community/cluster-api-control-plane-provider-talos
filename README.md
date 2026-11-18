@@ -218,6 +218,8 @@ When you provide `data` this way, the bootstrap provider uses the supplied Talos
 
 `controlPlaneConfig.controlplane` accepts every field of the bootstrap provider's `TalosConfigSpec`, including `imageFactory`: the Talos Image Factory schematic (extensions, extra kernel arguments, overlay, bootloader) the control plane machines install and upgrade with. The bootstrap provider registers the schematic and renders the installer image from it (an `UnattendedInstallConfig` document from Talos 1.14, `machine.install.image` before); see its README for the field reference. Changing the block rolls the control plane like any other `controlPlaneConfig` change.
 
+It also accepts `restrictJoin` (bootstrap provider v0.11 or later), which ties joining Kubernetes to a living Cluster API Machine: each control plane machine's kubelet registers its Node with the Machine's UID as a label, and an admission policy the bootstrap provider keeps in the workload cluster only admits living Machines. Control plane machines keep the cluster-wide bootstrap token, which they define. Without it, a cluster whose workers set `restrictJoin` admits control plane machines by the name of their existing Node, and the policy only warns while a new control plane machine joins. See "Restricting which machines can join" in the bootstrap provider's README.
+
 An example of a more complex config:
 
 ```yaml
