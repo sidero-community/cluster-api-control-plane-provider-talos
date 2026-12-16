@@ -33,7 +33,7 @@ func (r *TalosControlPlaneReconciler) scaleUpControlPlane(ctx context.Context, c
 	// remediation is in progress the bar is lower, so that a control plane with more than one
 	// failure can still recover one machine at a time.
 	if failure := r.preflightChecksForScaleUp(ctx, tcp, controlPlane.Machines, controlPlane.etcdStatuses); failure != nil {
-		return r.holdScaleOperation(tcp, controlplanev1.ScalingUpReason, summary, failure), nil
+		return r.holdScaleOperation(ctx, tcp, controlplanev1.ScalingUpReason, summary, failure), nil
 	}
 
 	conditions.Set(tcp, metav1.Condition{
@@ -95,7 +95,7 @@ func (r *TalosControlPlaneReconciler) scaleDownControlPlane(
 	// The victim is exempt from the checks: it may be exactly the broken machine a rollout is
 	// replacing. Everything else has to be healthy before one more member is taken away.
 	if failure := r.preflightChecks(ctx, tcp, controlPlane.Machines, victim); failure != nil {
-		return r.holdScaleOperation(tcp, controlplanev1.ScalingDownReason, summary, failure), nil
+		return r.holdScaleOperation(ctx, tcp, controlplanev1.ScalingDownReason, summary, failure), nil
 	}
 
 	if err := r.ensureNodesBooted(ctx, controlPlane.TCP, bootCheckMachines(controlPlane.Machines)); err != nil {

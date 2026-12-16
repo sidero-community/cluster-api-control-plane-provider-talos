@@ -190,6 +190,10 @@ func (r *TalosControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return ctrl.Result{}, nil
 	}
 
+	// What this reconcile finds out about a rollout or a scale operation that stands still is
+	// collected for the conditions the status update below works out.
+	ctx = withRolloutReport(ctx)
+
 	defer func() {
 		r.Log.Info("attempting to set control plane status")
 
@@ -252,6 +256,10 @@ func (r *TalosControlPlaneReconciler) reconcile(ctx context.Context, cluster *cl
 
 	// Update ownerrefs on infra templates
 	if err := r.reconcileExternalReference(ctx, tcp.Spec.MachineTemplate.Spec.InfrastructureRef, cluster); err != nil {
+		if apierrors.IsNotFound(errors.Cause(err)) {
+			rolloutReportFrom(ctx).infraTemplateNotFound = true
+		}
+
 		return ctrl.Result{}, kerrors.NewAggregate([]error{hookErr, err})
 	}
 
@@ -683,6 +691,9 @@ func (r *TalosControlPlaneReconciler) updateStatus(ctx context.Context, tcp *con
 
 	// Return early if the deletion timestamp is set, we don't want to try to connect to the workload cluster.
 	if !tcp.DeletionTimestamp.IsZero() {
+		// What is left of the control plane is still said: it is scaling down to nothing.
+		setRolloutConditions(tcp, collections.FromMachineList(&ownedMachines), rolloutReportFrom(ctx))
+
 		return nil
 	}
 
@@ -704,6 +715,10 @@ func (r *TalosControlPlaneReconciler) updateStatus(ctx context.Context, tcp *con
 			r.Log.Info("failed to reconcile machine UpToDate conditions", "error", err)
 		}
 	}
+
+	// RollingOut, ScalingUp and ScalingDown are read from the Machines, the UpToDate conditions just set
+	// included, and from what this reconcile found a rollout or a scale operation to be waiting for.
+	setRolloutConditions(tcp, collections.FromMachineList(&ownedMachines), rolloutReportFrom(ctx))
 
 	// Count replica states from owned Machine conditions. This is the source of truth and
 	// is independent of workload-cluster reachability, so AvailableReplicas / UpToDateReplicas /
@@ -1088,6 +1103,8 @@ func (r *TalosControlPlaneReconciler) reconcileMachines(ctx context.Context, clu
 		logger.Info("rollout of an outdated machine is on hold", "machine", hold.machine, "reason", hold.reason, "retryAfter", hold.retryAfter)
 		markRolloutHold(controlPlane.TCP, hold)
 
+		rolloutReportFrom(ctx).hold = hold
+
 		defer func() {
 			if err == nil {
 				res = requeueForHold(res, hold)
@@ -1276,6 +1293,9 @@ func patchTalosControlPlane(ctx context.Context, patchHelper *patch.Helper, tcp 
 			string(controlplanev1.MachinesBootstrapped),
 			string(controlplanev1.RemediatingCondition),
 			string(controlplanev1.InitializedCondition),
+			controlplanev1.RollingOutCondition,
+			controlplanev1.ScalingUpCondition,
+			controlplanev1.ScalingDownCondition,
 			clusterv1.PausedCondition,
 		}},
 	)

@@ -376,6 +376,10 @@ func (r *TalosControlPlaneReconciler) offerInPlace(
 
 	answer, err := r.canUpdateMachine(ctx, plan, controlPlane)
 	if err != nil {
+		// The reconcile fails and is retried. Meanwhile the RollingOut condition says what the
+		// rollout is stuck on, in the words KubeadmControlPlane uses.
+		rolloutReportFrom(ctx).internalError = fmt.Sprintf("Blocked by CanUpdateMachine hook for Machine %s: %s", candidate.Name, err)
+
 		return decision, err
 	}
 

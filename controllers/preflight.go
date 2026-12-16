@@ -213,15 +213,19 @@ func (r *TalosControlPlaneReconciler) preflightChecksWhileRemediating(
 	return &preflightFailure{message: strings.Join(failures, "; ")}
 }
 
-// holdScaleOperation records why a scale operation is waiting -- on the Resized condition, in
-// the log and as an event on the TalosControlPlane -- and returns the result that retries it.
-func (r *TalosControlPlaneReconciler) holdScaleOperation(tcp *controlplanev1.TalosControlPlane, reason, summary string, failure *preflightFailure) ctrl.Result {
+// holdScaleOperation records why a scale operation is waiting -- on the Resized condition, in the log, as an event
+// on the TalosControlPlane and in the report of this reconcile -- and returns the result that retries it.
+func (r *TalosControlPlaneReconciler) holdScaleOperation(ctx context.Context, tcp *controlplanev1.TalosControlPlane, reason, summary string, failure *preflightFailure) ctrl.Result {
 	conditions.Set(tcp, metav1.Condition{
 		Type:    string(controlplanev1.ResizedCondition),
 		Status:  metav1.ConditionFalse,
 		Reason:  reason,
 		Message: summary + ": " + failure.message,
 	})
+
+	// A rollout adds and removes machines too, so the same wait shows in whichever of the RollingOut, ScalingUp and
+	// ScalingDown conditions is true.
+	rolloutReportFrom(ctx).preflight = failure.message
 
 	r.Log.Info("waiting for control plane to pass preflight checks", "operation", reason, "failures", failure.message)
 	r.recordControlPlaneEvent(tcp, corev1.EventTypeWarning, controlPlaneUnhealthyEvent,

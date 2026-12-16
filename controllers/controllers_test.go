@@ -675,6 +675,9 @@ func (suite *ControllersSuite) TestRollingUpdate() {
 
 		machine := machineList.Items[0]
 		g.Expect(machine.Name).To(HavePrefix(tcp.Name))
+
+		// A control plane at rest says so in the conditions Cluster API reads from it.
+		expectAtRest(g, tcp)
 	}, time.Second).Should(Succeed())
 
 	patchHelper, err := patch.NewHelper(tcp, fakeClient)
@@ -682,6 +685,19 @@ func (suite *ControllersSuite) TestRollingUpdate() {
 
 	g.Expect(err).To(BeNil())
 	g.Expect(patchHelper.Patch(suite.ctx, tcp)).To(Succeed())
+
+	// The rollout shows in the RollingOut condition, with the reason the machines give.
+	g.Eventually(func(g Gomega) {
+		_, err = r.Reconcile(suite.ctx, ctrl.Request{NamespacedName: util.ObjectKey(tcp)})
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(r.APIReader.Get(suite.ctx, client.ObjectKey{Name: tcp.Name, Namespace: tcp.Namespace}, tcp)).To(Succeed())
+
+		rollingOut := conditions.Get(tcp, controlplanev1.RollingOutCondition)
+		g.Expect(rollingOut).NotTo(BeNil())
+		g.Expect(rollingOut.Status).To(Equal(metav1.ConditionTrue))
+		g.Expect(rollingOut.Message).To(ContainSubstring("not up-to-date replicas"))
+		g.Expect(rollingOut.Message).To(ContainSubstring("* Version"))
+	}, 10*time.Second).Should(Succeed())
 
 	g.Eventually(func(g Gomega) {
 		_, err = r.Reconcile(suite.ctx, ctrl.Request{NamespacedName: util.ObjectKey(tcp)})
@@ -694,6 +710,9 @@ func (suite *ControllersSuite) TestRollingUpdate() {
 		for _, machine := range machines {
 			g.Expect(machine.Spec.Version).To(BeEquivalentTo(tcp.Spec.Version))
 		}
+
+		// And is over when the last machine is replaced and the surplus one is gone.
+		expectAtRest(g, tcp)
 	}, time.Minute).Should(Succeed())
 
 	for _, machine := range suite.getMachines(fakeClient, cluster) {
@@ -890,6 +909,21 @@ func (suite *ControllersSuite) TestBootstrapsTheFirstMachineBeforeScalingUp() {
 	}
 
 	g.Expect(bootstrapCalls).To(Equal(1))
+}
+
+// expectAtRest expects the conditions of a control plane that is neither rolling out nor
+// changing the number of its machines.
+func expectAtRest(g Gomega, tcp *controlplanev1.TalosControlPlane) {
+	for conditionType, reason := range map[string]string{
+		controlplanev1.RollingOutCondition:  controlplanev1.NotRollingOutReason,
+		controlplanev1.ScalingUpCondition:   controlplanev1.NotScalingUpReason,
+		controlplanev1.ScalingDownCondition: controlplanev1.NotScalingDownReason,
+	} {
+		condition := conditions.Get(tcp, conditionType)
+		g.Expect(condition).NotTo(BeNil(), conditionType)
+		g.Expect(condition.Status).To(Equal(metav1.ConditionFalse), "%s: %s", conditionType, condition.Message)
+		g.Expect(condition.Reason).To(Equal(reason), conditionType)
+	}
 }
 
 // bootstrapGatedClusterCache refuses workload cluster clients until ready reports true, the way a
