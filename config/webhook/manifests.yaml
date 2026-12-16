@@ -10,7 +10,7 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /mutate-controlplane-cluster-x-k8s-io-v1beta1-taloscontrolplane
+      path: /mutate-controlplane-cluster-x-k8s-io-v1beta2-taloscontrolplane
   failurePolicy: Fail
   matchPolicy: Equivalent
   name: default.taloscontrolplane.controlplane.cluster.x-k8s.io
@@ -18,7 +18,7 @@ webhooks:
   - apiGroups:
     - controlplane.cluster.x-k8s.io
     apiVersions:
-    - v1beta1
+    - v1beta2
     operations:
     - CREATE
     - UPDATE
@@ -31,7 +31,7 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /mutate-controlplane-cluster-x-k8s-io-v1beta1-taloscontrolplanetemplate
+      path: /mutate-controlplane-cluster-x-k8s-io-v1beta2-taloscontrolplanetemplate
   failurePolicy: Fail
   matchPolicy: Equivalent
   name: default.taloscontrolplanetemplate.controlplane.cluster.x-k8s.io
@@ -39,7 +39,7 @@ webhooks:
   - apiGroups:
     - controlplane.cluster.x-k8s.io
     apiVersions:
-    - v1beta1
+    - v1beta2
     operations:
     - CREATE
     - UPDATE
@@ -58,14 +58,14 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-controlplane-cluster-x-k8s-io-v1beta1-taloscontrolplane
+      path: /validate-controlplane-cluster-x-k8s-io-v1beta2-taloscontrolplane
   failurePolicy: Fail
   name: validate.taloscontrolplane.controlplane.cluster.x-k8s.io
   rules:
   - apiGroups:
     - controlplane.cluster.x-k8s.io
     apiVersions:
-    - v1beta1
+    - v1beta2
     operations:
     - CREATE
     - UPDATE
@@ -79,14 +79,14 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-controlplane-cluster-x-k8s-io-v1beta1-taloscontrolplanetemplate
+      path: /validate-controlplane-cluster-x-k8s-io-v1beta2-taloscontrolplanetemplate
   failurePolicy: Fail
   name: validate.taloscontrolplanetemplate.controlplane.cluster.x-k8s.io
   rules:
   - apiGroups:
     - controlplane.cluster.x-k8s.io
     apiVersions:
-    - v1beta1
+    - v1beta2
     operations:
     - CREATE
     - UPDATE

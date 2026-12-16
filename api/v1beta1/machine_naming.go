@@ -4,21 +4,6 @@
 
 package v1beta1
 
-import (
-	"bytes"
-	"text/template"
-
-	"github.com/pkg/errors"
-	utilrand "k8s.io/apimachinery/pkg/util/rand"
-)
-
-const (
-	defaultTalosControlPlaneMachineNameTemplate = "{{ .talosControlPlane.name }}-{{ .random }}"
-	maxNameLength                               = 63
-	randomLength                                = 5
-	maxGeneratedNameLength                      = maxNameLength - randomLength
-)
-
 // MachineNamingStrategy allows changing the naming pattern used when creating Machines.
 // InfraMachines and bootstrap configs use the same name as the corresponding Machine.
 type MachineNamingStrategy struct {
@@ -34,50 +19,4 @@ type MachineNamingStrategy struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=256
 	Template string `json:"template,omitempty"`
-}
-
-func (s *TalosControlPlaneSpec) GenerateMachineName(clusterName, talosControlPlaneName string) (string, error) {
-	return generateTalosControlPlaneMachineName(s.MachineNamingStrategy, clusterName, talosControlPlaneName)
-}
-
-func (s *TalosControlPlaneTemplateResourceSpec) GenerateMachineName(clusterName, talosControlPlaneName string) (string, error) {
-	return generateTalosControlPlaneMachineName(s.MachineNamingStrategy, clusterName, talosControlPlaneName)
-}
-
-func generateTalosControlPlaneMachineName(strategy *MachineNamingStrategy, clusterName, talosControlPlaneName string) (string, error) {
-	return renderTalosControlPlaneMachineName(strategy, clusterName, talosControlPlaneName, utilrand.String(randomLength))
-}
-
-func renderTalosControlPlaneMachineName(strategy *MachineNamingStrategy, clusterName, talosControlPlaneName, random string) (string, error) {
-	templateString := defaultTalosControlPlaneMachineNameTemplate
-	if strategy != nil && strategy.Template != "" {
-		templateString = strategy.Template
-	}
-
-	data := map[string]interface{}{
-		"cluster": map[string]interface{}{
-			"name": clusterName,
-		},
-		"talosControlPlane": map[string]interface{}{
-			"name": talosControlPlaneName,
-		},
-		"random": random,
-	}
-
-	tpl, err := template.New("talosControlPlane machine name generator").Option("missingkey=error").Parse(templateString)
-	if err != nil {
-		return "", errors.Wrapf(err, "parsing template %q", templateString)
-	}
-
-	var buf bytes.Buffer
-	if err := tpl.Execute(&buf, data); err != nil {
-		return "", errors.Wrap(err, "rendering template")
-	}
-
-	name := buf.String()
-	if len(name) > maxNameLength {
-		name = name[:maxGeneratedNameLength] + utilrand.String(randomLength)
-	}
-
-	return name, nil
 }

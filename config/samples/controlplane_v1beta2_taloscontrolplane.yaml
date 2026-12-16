@@ -1,6 +1,6 @@
-# Standalone TalosControlPlane example using the v1beta1 API (CAPI v1beta2 contract).
+# Standalone TalosControlPlane example using the v1beta2 API (CAPI v1beta2 contract).
 # Requires the referenced infrastructure machine template to exist already.
-apiVersion: controlplane.cluster.x-k8s.io/v1beta1
+apiVersion: controlplane.cluster.x-k8s.io/v1beta2
 kind: TalosControlPlane
 metadata:
   name: talos-cp

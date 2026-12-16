@@ -329,16 +329,6 @@ func (in *TalosControlPlaneStatus) DeepCopyInto(out *TalosControlPlaneStatus) {
 		}
 	}
 	in.Initialization.DeepCopyInto(&out.Initialization)
-	if in.Replicas != nil {
-		in, out := &in.Replicas, &out.Replicas
-		*out = new(int32)
-		**out = **in
-	}
-	if in.ReadyReplicas != nil {
-		in, out := &in.ReadyReplicas, &out.ReadyReplicas
-		*out = new(int32)
-		**out = **in
-	}
 	if in.AvailableReplicas != nil {
 		in, out := &in.AvailableReplicas, &out.AvailableReplicas
 		*out = new(int32)
@@ -348,11 +338,6 @@ func (in *TalosControlPlaneStatus) DeepCopyInto(out *TalosControlPlaneStatus) {
 		in, out := &in.UpToDateReplicas, &out.UpToDateReplicas
 		*out = new(int32)
 		**out = **in
-	}
-	if in.Versions != nil {
-		in, out := &in.Versions, &out.Versions
-		*out = make([]v1beta2.StatusVersion, len(*in))
-		copy(*out, *in)
 	}
 	if in.Version != nil {
 		in, out := &in.Version, &out.Version

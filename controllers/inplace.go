@@ -31,7 +31,7 @@ import (
 	"sigs.k8s.io/cluster-api/util/conditions"
 
 	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
-	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
+	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta2"
 )
 
 // inPlacePlan is everything needed to move one Machine to the desired state in place.

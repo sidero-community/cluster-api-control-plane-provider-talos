@@ -10,4 +10,10 @@ resources:
 - group: controlplane
   kind: TalosControlPlaneTemplate
   version: v1beta1
+- group: controlplane
+  kind: TalosControlPlane
+  version: v1beta2
+- group: controlplane
+  kind: TalosControlPlaneTemplate
+  version: v1beta2
 version: "2"

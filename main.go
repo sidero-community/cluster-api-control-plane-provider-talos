@@ -14,6 +14,7 @@ import (
 	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
 	controlplanev1alpha3 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1alpha3"
 	controlplanev1beta1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
+	controlplanev1beta2 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta2"
 	"github.com/siderolabs/cluster-api-control-plane-provider-talos/controllers"
 	"github.com/siderolabs/cluster-api-control-plane-provider-talos/internal/runtimeclient"
 	"github.com/spf13/pflag"
@@ -63,8 +64,11 @@ func init() {
 	_ = bootstrapv1.AddToScheme(scheme)
 	// The legacy init-node talosconfig path still reads a v1alpha3-only status field.
 	_ = bootstrapv1alpha3.AddToScheme(scheme)
+	// Every served version has to be known here: the conversion webhook turns the two older ones
+	// into v1beta2, the one the controllers work with and the API server stores.
 	_ = controlplanev1alpha3.AddToScheme(scheme)
 	_ = controlplanev1beta1.AddToScheme(scheme)
+	_ = controlplanev1beta2.AddToScheme(scheme)
 	// Needed so the in-place update path can read ExtensionConfig resources.
 	_ = runtimev1.AddToScheme(scheme)
 	// +kubebuilder:scaffold:scheme
@@ -219,11 +223,11 @@ func main() {
 		return mapping.GroupVersionKind.GroupVersion().String(), nil
 	})
 
-	if err = (&controlplanev1beta1.TalosControlPlane{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = (&controlplanev1beta2.TalosControlPlane{}).SetupWebhookWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create webhook", "webhook", "TalosControlPlane")
 		os.Exit(1)
 	}
-	if err = (&controlplanev1beta1.TalosControlPlaneTemplate{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = (&controlplanev1beta2.TalosControlPlaneTemplate{}).SetupWebhookWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create webhook", "webhook", "TalosControlPlaneTemplate")
 		os.Exit(1)
 	}

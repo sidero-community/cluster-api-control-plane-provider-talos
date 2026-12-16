@@ -18,12 +18,12 @@ import (
 	utilconversion "sigs.k8s.io/cluster-api/util/conversion"
 	"sigs.k8s.io/randfill"
 
-	cpv1beta1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
+	cpv1beta2 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta2"
 )
 
 // The bootstrap provider's machine configuration spec is embedded in this provider's CRD: the
-// v1alpha3 API embeds the bootstrap provider's v1alpha3 shape and the v1beta1 API embeds its
-// v1beta1 shape, bridged by hand-written conversions.
+// v1alpha3 API embeds the bootstrap provider's v1alpha3 shape and the hub embeds its v1beta1
+// shape, bridged by hand-written conversions.
 //
 // The two shapes are field-identical except for v1beta1's imageFactory and restrictJoin, so a field added to one
 // and forgotten in the conversion would be dropped silently rather than failing to compile. These
@@ -98,11 +98,11 @@ func TestTalosControlPlaneRoundTripPreservesHubOnlyConfigFields(t *testing.T) {
 		}
 	}
 
-	hub := &cpv1beta1.TalosControlPlane{
+	hub := &cpv1beta2.TalosControlPlane{
 		ObjectMeta: metav1.ObjectMeta{Name: "cp", Namespace: "default"},
-		Spec: cpv1beta1.TalosControlPlaneSpec{
+		Spec: cpv1beta2.TalosControlPlaneSpec{
 			Version: "v1.34.0",
-			ControlPlaneConfig: cpv1beta1.ControlPlaneConfig{
+			ControlPlaneConfig: cpv1beta2.ControlPlaneConfig{
 				ControlPlaneConfig: cabptv1beta1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.14", ImageFactory: block("siderolabs/intel-ucode"), RestrictJoin: true},
 			},
 		},
@@ -113,7 +113,7 @@ func TestTalosControlPlaneRoundTripPreservesHubOnlyConfigFields(t *testing.T) {
 	require.Contains(t, spoke.Annotations, utilconversion.DataAnnotation, "hub data must be stashed for the way back")
 	require.Nil(t, spoke.Spec.ControlPlaneConfig.ControlPlaneConfig.ConfigPatches)
 
-	restored := &cpv1beta1.TalosControlPlane{}
+	restored := &cpv1beta2.TalosControlPlane{}
 	require.NoError(t, spoke.ConvertTo(restored))
 
 	require.Equal(t, hub.Spec.ControlPlaneConfig.ControlPlaneConfig.ImageFactory, restored.Spec.ControlPlaneConfig.ControlPlaneConfig.ImageFactory)
@@ -135,7 +135,7 @@ func TestInitConfigDoesNotReachTheHub(t *testing.T) {
 		},
 	}
 
-	hub := &cpv1beta1.TalosControlPlane{}
+	hub := &cpv1beta2.TalosControlPlane{}
 	require.NoError(t, spoke.ConvertTo(hub))
 	require.Equal(t, "controlplane", hub.Spec.ControlPlaneConfig.ControlPlaneConfig.GenerateType)
 
@@ -149,10 +149,10 @@ func TestControlPlaneStatusConvertFromDerivesTheLegacyFields(t *testing.T) {
 	t.Parallel()
 
 	transition := metav1.NewTime(time.Date(2026, 9, 16, 12, 0, 0, 0, time.UTC))
-	hub := &cpv1beta1.TalosControlPlane{
+	hub := &cpv1beta2.TalosControlPlane{
 		ObjectMeta: metav1.ObjectMeta{Name: "cp", Namespace: "default"},
-		Status: cpv1beta1.TalosControlPlaneStatus{
-			Initialization:   cpv1beta1.TalosControlPlaneInitializationStatus{ControlPlaneInitialized: new(true)},
+		Status: cpv1beta2.TalosControlPlaneStatus{
+			Initialization:   cpv1beta2.TalosControlPlaneInitializationStatus{ControlPlaneInitialized: new(true)},
 			Replicas:         ptr.To[int32](3),
 			ReadyReplicas:    ptr.To[int32](2),
 			UpToDateReplicas: ptr.To[int32](1),
@@ -178,28 +178,28 @@ func TestTalosControlPlaneRoundTripPreservesRemediation(t *testing.T) {
 	t.Parallel()
 
 	remediated := metav1.NewTime(time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC))
-	hub := &cpv1beta1.TalosControlPlane{
+	hub := &cpv1beta2.TalosControlPlane{
 		ObjectMeta: metav1.ObjectMeta{Name: "cp", Namespace: "default"},
-		Spec: cpv1beta1.TalosControlPlaneSpec{
+		Spec: cpv1beta2.TalosControlPlaneSpec{
 			Version: "v1.34.0",
-			ControlPlaneConfig: cpv1beta1.ControlPlaneConfig{
+			ControlPlaneConfig: cpv1beta2.ControlPlaneConfig{
 				ControlPlaneConfig: cabptv1beta1.TalosConfigSpec{GenerateType: "controlplane"},
 			},
-			Remediation: cpv1beta1.TalosControlPlaneRemediationSpec{
+			Remediation: cpv1beta2.TalosControlPlaneRemediationSpec{
 				MaxRetry:                ptr.To[int32](5),
 				RetryPeriodSeconds:      ptr.To[int32](60),
 				MinHealthyPeriodSeconds: ptr.To[int32](7200),
 			},
 		},
-		Status: cpv1beta1.TalosControlPlaneStatus{
-			LastRemediation: cpv1beta1.LastRemediationStatus{Machine: "cp-2", Time: remediated, RetryCount: ptr.To[int32](1)},
+		Status: cpv1beta2.TalosControlPlaneStatus{
+			LastRemediation: cpv1beta2.LastRemediationStatus{Machine: "cp-2", Time: remediated, RetryCount: ptr.To[int32](1)},
 		},
 	}
 
 	spoke := &TalosControlPlane{}
 	require.NoError(t, spoke.ConvertFrom(hub))
 
-	restored := &cpv1beta1.TalosControlPlane{}
+	restored := &cpv1beta2.TalosControlPlane{}
 	require.NoError(t, spoke.ConvertTo(restored))
 
 	require.Equal(t, hub.Spec.Remediation, restored.Spec.Remediation)
@@ -211,16 +211,16 @@ func TestTalosControlPlaneRoundTripPreservesRemediation(t *testing.T) {
 // status.bootstrappedMachine exists only in the hub: it rides the conversion-data annotation
 // through v1alpha3, as the remediation fields do.
 func TestTalosControlPlaneRoundTripPreservesBootstrappedMachine(t *testing.T) {
-	hub := &cpv1beta1.TalosControlPlane{
+	hub := &cpv1beta2.TalosControlPlane{
 		ObjectMeta: metav1.ObjectMeta{Name: "tcp", Namespace: "default"},
-		Status:     cpv1beta1.TalosControlPlaneStatus{Bootstrapped: true, BootstrappedMachine: "cp-1"},
+		Status:     cpv1beta2.TalosControlPlaneStatus{Bootstrapped: true, BootstrappedMachine: "cp-1"},
 	}
 
 	spoke := &TalosControlPlane{}
 	require.NoError(t, spoke.ConvertFrom(hub))
 	require.True(t, spoke.Status.Bootstrapped)
 
-	restored := &cpv1beta1.TalosControlPlane{}
+	restored := &cpv1beta2.TalosControlPlane{}
 	require.NoError(t, spoke.ConvertTo(restored))
 	require.True(t, restored.Status.Bootstrapped)
 	require.Equal(t, "cp-1", restored.Status.BootstrappedMachine)
@@ -228,9 +228,9 @@ func TestTalosControlPlaneRoundTripPreservesBootstrappedMachine(t *testing.T) {
 
 // v1alpha3 has no status.versions and no status.version; both only survive through the stash.
 func TestTalosControlPlaneRoundTripPreservesVersions(t *testing.T) {
-	hub := &cpv1beta1.TalosControlPlane{
+	hub := &cpv1beta2.TalosControlPlane{
 		ObjectMeta: metav1.ObjectMeta{Name: "tcp", Namespace: "default"},
-		Status: cpv1beta1.TalosControlPlaneStatus{
+		Status: cpv1beta2.TalosControlPlaneStatus{
 			Versions: []clusterv1.StatusVersion{{Version: "v1.34.0", Replicas: 2}, {Version: "v1.35.0", Replicas: 1}},
 			Version:  new("v1.34.0"), //nolint:staticcheck // the deprecated field has to survive the round trip too.
 		},
@@ -239,7 +239,7 @@ func TestTalosControlPlaneRoundTripPreservesVersions(t *testing.T) {
 	spoke := &TalosControlPlane{}
 	require.NoError(t, spoke.ConvertFrom(hub))
 
-	restored := &cpv1beta1.TalosControlPlane{}
+	restored := &cpv1beta2.TalosControlPlane{}
 	require.NoError(t, spoke.ConvertTo(restored))
 	require.Equal(t, hub.Status.Versions, restored.Status.Versions)
 	require.Equal(t, hub.Status.Version, restored.Status.Version) //nolint:staticcheck // the deprecated field has to survive the round trip too.
@@ -247,19 +247,19 @@ func TestTalosControlPlaneRoundTripPreservesVersions(t *testing.T) {
 
 // The hub tells a counter that is zero from one that was never set, and v1alpha3 cannot.
 func TestTalosControlPlaneRoundTripKeepsZeroAndUnsetReplicasApart(t *testing.T) {
-	for name, status := range map[string]cpv1beta1.TalosControlPlaneStatus{
+	for name, status := range map[string]cpv1beta2.TalosControlPlaneStatus{
 		"never set":  {},
 		"zero":       {Replicas: new(int32(0)), ReadyReplicas: new(int32(0))},
 		"counted":    {Replicas: new(int32(3)), ReadyReplicas: new(int32(2))},
 		"none ready": {Replicas: new(int32(3)), ReadyReplicas: new(int32(0))},
 	} {
 		t.Run(name, func(t *testing.T) {
-			hub := &cpv1beta1.TalosControlPlane{ObjectMeta: metav1.ObjectMeta{Name: "tcp", Namespace: "default"}, Status: status}
+			hub := &cpv1beta2.TalosControlPlane{ObjectMeta: metav1.ObjectMeta{Name: "tcp", Namespace: "default"}, Status: status}
 
 			spoke := &TalosControlPlane{}
 			require.NoError(t, spoke.ConvertFrom(hub))
 
-			restored := &cpv1beta1.TalosControlPlane{}
+			restored := &cpv1beta2.TalosControlPlane{}
 			require.NoError(t, spoke.ConvertTo(restored))
 			require.Equal(t, status.Replicas, restored.Status.Replicas)
 			require.Equal(t, status.ReadyReplicas, restored.Status.ReadyReplicas)
@@ -274,7 +274,7 @@ func TestControlPlaneStatusConvertToCarriesTheReplicaCounters(t *testing.T) {
 		Status:     TalosControlPlaneStatus{Replicas: 3, ReadyReplicas: 2},
 	}
 
-	hub := &cpv1beta1.TalosControlPlane{}
+	hub := &cpv1beta2.TalosControlPlane{}
 	require.NoError(t, spoke.ConvertTo(hub))
 	require.Equal(t, new(int32(3)), hub.Status.Replicas)
 	require.Equal(t, new(int32(2)), hub.Status.ReadyReplicas)

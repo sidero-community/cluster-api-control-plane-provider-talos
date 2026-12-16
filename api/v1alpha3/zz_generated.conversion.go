@@ -13,14 +13,14 @@ import (
 	unsafe "unsafe"
 
 	apiv1alpha3 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
-	apiv1beta1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
-	v1beta1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
+	v1beta1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	v1beta2 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta2"
 	corev1 "k8s.io/api/core/v1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	conversion "k8s.io/apimachinery/pkg/conversion"
 	runtime "k8s.io/apimachinery/pkg/runtime"
 	intstr "k8s.io/apimachinery/pkg/util/intstr"
-	v1beta2 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	corev1beta2 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
 func init() {
@@ -30,48 +30,48 @@ func init() {
 // RegisterConversions adds conversion functions to the given scheme.
 // Public to allow building arbitrary schemes.
 func RegisterConversions(s *runtime.Scheme) error {
-	if err := s.AddGeneratedConversionFunc((*v1beta1.ControlPlaneConfig)(nil), (*ControlPlaneConfig)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1beta1_ControlPlaneConfig_To_v1alpha3_ControlPlaneConfig(a.(*v1beta1.ControlPlaneConfig), b.(*ControlPlaneConfig), scope)
+	if err := s.AddGeneratedConversionFunc((*v1beta2.ControlPlaneConfig)(nil), (*ControlPlaneConfig)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1beta2_ControlPlaneConfig_To_v1alpha3_ControlPlaneConfig(a.(*v1beta2.ControlPlaneConfig), b.(*ControlPlaneConfig), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddGeneratedConversionFunc((*RollingUpdate)(nil), (*v1beta1.RollingUpdate)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1alpha3_RollingUpdate_To_v1beta1_RollingUpdate(a.(*RollingUpdate), b.(*v1beta1.RollingUpdate), scope)
+	if err := s.AddGeneratedConversionFunc((*RollingUpdate)(nil), (*v1beta2.RollingUpdate)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha3_RollingUpdate_To_v1beta2_RollingUpdate(a.(*RollingUpdate), b.(*v1beta2.RollingUpdate), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddGeneratedConversionFunc((*v1beta1.RollingUpdate)(nil), (*RollingUpdate)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1beta1_RollingUpdate_To_v1alpha3_RollingUpdate(a.(*v1beta1.RollingUpdate), b.(*RollingUpdate), scope)
+	if err := s.AddGeneratedConversionFunc((*v1beta2.RollingUpdate)(nil), (*RollingUpdate)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1beta2_RollingUpdate_To_v1alpha3_RollingUpdate(a.(*v1beta2.RollingUpdate), b.(*RollingUpdate), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddGeneratedConversionFunc((*RolloutStrategy)(nil), (*v1beta1.RolloutStrategy)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1alpha3_RolloutStrategy_To_v1beta1_RolloutStrategy(a.(*RolloutStrategy), b.(*v1beta1.RolloutStrategy), scope)
+	if err := s.AddGeneratedConversionFunc((*RolloutStrategy)(nil), (*v1beta2.RolloutStrategy)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha3_RolloutStrategy_To_v1beta2_RolloutStrategy(a.(*RolloutStrategy), b.(*v1beta2.RolloutStrategy), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddGeneratedConversionFunc((*v1beta1.RolloutStrategy)(nil), (*RolloutStrategy)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1beta1_RolloutStrategy_To_v1alpha3_RolloutStrategy(a.(*v1beta1.RolloutStrategy), b.(*RolloutStrategy), scope)
+	if err := s.AddGeneratedConversionFunc((*v1beta2.RolloutStrategy)(nil), (*RolloutStrategy)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1beta2_RolloutStrategy_To_v1alpha3_RolloutStrategy(a.(*v1beta2.RolloutStrategy), b.(*RolloutStrategy), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddGeneratedConversionFunc((*TalosControlPlane)(nil), (*v1beta1.TalosControlPlane)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1alpha3_TalosControlPlane_To_v1beta1_TalosControlPlane(a.(*TalosControlPlane), b.(*v1beta1.TalosControlPlane), scope)
+	if err := s.AddGeneratedConversionFunc((*TalosControlPlane)(nil), (*v1beta2.TalosControlPlane)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha3_TalosControlPlane_To_v1beta2_TalosControlPlane(a.(*TalosControlPlane), b.(*v1beta2.TalosControlPlane), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddGeneratedConversionFunc((*v1beta1.TalosControlPlane)(nil), (*TalosControlPlane)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1beta1_TalosControlPlane_To_v1alpha3_TalosControlPlane(a.(*v1beta1.TalosControlPlane), b.(*TalosControlPlane), scope)
+	if err := s.AddGeneratedConversionFunc((*v1beta2.TalosControlPlane)(nil), (*TalosControlPlane)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1beta2_TalosControlPlane_To_v1alpha3_TalosControlPlane(a.(*v1beta2.TalosControlPlane), b.(*TalosControlPlane), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddGeneratedConversionFunc((*TalosControlPlaneList)(nil), (*v1beta1.TalosControlPlaneList)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1alpha3_TalosControlPlaneList_To_v1beta1_TalosControlPlaneList(a.(*TalosControlPlaneList), b.(*v1beta1.TalosControlPlaneList), scope)
+	if err := s.AddGeneratedConversionFunc((*TalosControlPlaneList)(nil), (*v1beta2.TalosControlPlaneList)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha3_TalosControlPlaneList_To_v1beta2_TalosControlPlaneList(a.(*TalosControlPlaneList), b.(*v1beta2.TalosControlPlaneList), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddGeneratedConversionFunc((*v1beta1.TalosControlPlaneList)(nil), (*TalosControlPlaneList)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1beta1_TalosControlPlaneList_To_v1alpha3_TalosControlPlaneList(a.(*v1beta1.TalosControlPlaneList), b.(*TalosControlPlaneList), scope)
+	if err := s.AddGeneratedConversionFunc((*v1beta2.TalosControlPlaneList)(nil), (*TalosControlPlaneList)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1beta2_TalosControlPlaneList_To_v1alpha3_TalosControlPlaneList(a.(*v1beta2.TalosControlPlaneList), b.(*TalosControlPlaneList), scope)
 	}); err != nil {
 		return err
 	}
@@ -80,8 +80,8 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}); err != nil {
 		return err
 	}
-	if err := s.AddConversionFunc((*corev1.ObjectReference)(nil), (*v1beta2.ContractVersionedObjectReference)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1_ObjectReference_To_v1beta2_ContractVersionedObjectReference(a.(*corev1.ObjectReference), b.(*v1beta2.ContractVersionedObjectReference), scope)
+	if err := s.AddConversionFunc((*corev1.ObjectReference)(nil), (*corev1beta2.ContractVersionedObjectReference)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1_ObjectReference_To_v1beta2_ContractVersionedObjectReference(a.(*corev1.ObjectReference), b.(*corev1beta2.ContractVersionedObjectReference), scope)
 	}); err != nil {
 		return err
 	}
@@ -90,43 +90,43 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}); err != nil {
 		return err
 	}
-	if err := s.AddConversionFunc((*ControlPlaneConfig)(nil), (*v1beta1.ControlPlaneConfig)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1alpha3_ControlPlaneConfig_To_v1beta1_ControlPlaneConfig(a.(*ControlPlaneConfig), b.(*v1beta1.ControlPlaneConfig), scope)
+	if err := s.AddConversionFunc((*ControlPlaneConfig)(nil), (*v1beta2.ControlPlaneConfig)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha3_ControlPlaneConfig_To_v1beta2_ControlPlaneConfig(a.(*ControlPlaneConfig), b.(*v1beta2.ControlPlaneConfig), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddConversionFunc((*apiv1alpha3.TalosConfigSpec)(nil), (*apiv1beta1.TalosConfigSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1alpha3_TalosConfigSpec_To_v1beta1_TalosConfigSpec(a.(*apiv1alpha3.TalosConfigSpec), b.(*apiv1beta1.TalosConfigSpec), scope)
+	if err := s.AddConversionFunc((*apiv1alpha3.TalosConfigSpec)(nil), (*v1beta1.TalosConfigSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha3_TalosConfigSpec_To_v1beta1_TalosConfigSpec(a.(*apiv1alpha3.TalosConfigSpec), b.(*v1beta1.TalosConfigSpec), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddConversionFunc((*TalosControlPlaneSpec)(nil), (*v1beta1.TalosControlPlaneSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1alpha3_TalosControlPlaneSpec_To_v1beta1_TalosControlPlaneSpec(a.(*TalosControlPlaneSpec), b.(*v1beta1.TalosControlPlaneSpec), scope)
+	if err := s.AddConversionFunc((*TalosControlPlaneSpec)(nil), (*v1beta2.TalosControlPlaneSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha3_TalosControlPlaneSpec_To_v1beta2_TalosControlPlaneSpec(a.(*TalosControlPlaneSpec), b.(*v1beta2.TalosControlPlaneSpec), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddConversionFunc((*TalosControlPlaneStatus)(nil), (*v1beta1.TalosControlPlaneStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1alpha3_TalosControlPlaneStatus_To_v1beta1_TalosControlPlaneStatus(a.(*TalosControlPlaneStatus), b.(*v1beta1.TalosControlPlaneStatus), scope)
+	if err := s.AddConversionFunc((*TalosControlPlaneStatus)(nil), (*v1beta2.TalosControlPlaneStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha3_TalosControlPlaneStatus_To_v1beta2_TalosControlPlaneStatus(a.(*TalosControlPlaneStatus), b.(*v1beta2.TalosControlPlaneStatus), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddConversionFunc((*apiv1beta1.TalosConfigSpec)(nil), (*apiv1alpha3.TalosConfigSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1beta1_TalosConfigSpec_To_v1alpha3_TalosConfigSpec(a.(*apiv1beta1.TalosConfigSpec), b.(*apiv1alpha3.TalosConfigSpec), scope)
+	if err := s.AddConversionFunc((*v1beta1.TalosConfigSpec)(nil), (*apiv1alpha3.TalosConfigSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1beta1_TalosConfigSpec_To_v1alpha3_TalosConfigSpec(a.(*v1beta1.TalosConfigSpec), b.(*apiv1alpha3.TalosConfigSpec), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddConversionFunc((*v1beta1.TalosControlPlaneSpec)(nil), (*TalosControlPlaneSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1beta1_TalosControlPlaneSpec_To_v1alpha3_TalosControlPlaneSpec(a.(*v1beta1.TalosControlPlaneSpec), b.(*TalosControlPlaneSpec), scope)
+	if err := s.AddConversionFunc((*corev1beta2.ContractVersionedObjectReference)(nil), (*corev1.ObjectReference)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1beta2_ContractVersionedObjectReference_To_v1_ObjectReference(a.(*corev1beta2.ContractVersionedObjectReference), b.(*corev1.ObjectReference), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddConversionFunc((*v1beta1.TalosControlPlaneStatus)(nil), (*TalosControlPlaneStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1beta1_TalosControlPlaneStatus_To_v1alpha3_TalosControlPlaneStatus(a.(*v1beta1.TalosControlPlaneStatus), b.(*TalosControlPlaneStatus), scope)
+	if err := s.AddConversionFunc((*v1beta2.TalosControlPlaneSpec)(nil), (*TalosControlPlaneSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1beta2_TalosControlPlaneSpec_To_v1alpha3_TalosControlPlaneSpec(a.(*v1beta2.TalosControlPlaneSpec), b.(*TalosControlPlaneSpec), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddConversionFunc((*v1beta2.ContractVersionedObjectReference)(nil), (*corev1.ObjectReference)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1beta2_ContractVersionedObjectReference_To_v1_ObjectReference(a.(*v1beta2.ContractVersionedObjectReference), b.(*corev1.ObjectReference), scope)
+	if err := s.AddConversionFunc((*v1beta2.TalosControlPlaneStatus)(nil), (*TalosControlPlaneStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1beta2_TalosControlPlaneStatus_To_v1alpha3_TalosControlPlaneStatus(a.(*v1beta2.TalosControlPlaneStatus), b.(*TalosControlPlaneStatus), scope)
 	}); err != nil {
 		return err
 	}
@@ -153,7 +153,7 @@ func autoConvert_v1_Condition_To_v1alpha3_Condition(in *v1.Condition, out *Condi
 	return nil
 }
 
-func autoConvert_v1alpha3_ControlPlaneConfig_To_v1beta1_ControlPlaneConfig(in *ControlPlaneConfig, out *v1beta1.ControlPlaneConfig, s conversion.Scope) error {
+func autoConvert_v1alpha3_ControlPlaneConfig_To_v1beta2_ControlPlaneConfig(in *ControlPlaneConfig, out *v1beta2.ControlPlaneConfig, s conversion.Scope) error {
 	// WARNING: in.InitConfig requires manual conversion: does not exist in peer-type
 	if err := Convert_v1alpha3_TalosConfigSpec_To_v1beta1_TalosConfigSpec(&in.ControlPlaneConfig, &out.ControlPlaneConfig, s); err != nil {
 		return err
@@ -161,99 +161,99 @@ func autoConvert_v1alpha3_ControlPlaneConfig_To_v1beta1_ControlPlaneConfig(in *C
 	return nil
 }
 
-func autoConvert_v1beta1_ControlPlaneConfig_To_v1alpha3_ControlPlaneConfig(in *v1beta1.ControlPlaneConfig, out *ControlPlaneConfig, s conversion.Scope) error {
+func autoConvert_v1beta2_ControlPlaneConfig_To_v1alpha3_ControlPlaneConfig(in *v1beta2.ControlPlaneConfig, out *ControlPlaneConfig, s conversion.Scope) error {
 	if err := Convert_v1beta1_TalosConfigSpec_To_v1alpha3_TalosConfigSpec(&in.ControlPlaneConfig, &out.ControlPlaneConfig, s); err != nil {
 		return err
 	}
 	return nil
 }
 
-// Convert_v1beta1_ControlPlaneConfig_To_v1alpha3_ControlPlaneConfig is an autogenerated conversion function.
-func Convert_v1beta1_ControlPlaneConfig_To_v1alpha3_ControlPlaneConfig(in *v1beta1.ControlPlaneConfig, out *ControlPlaneConfig, s conversion.Scope) error {
-	return autoConvert_v1beta1_ControlPlaneConfig_To_v1alpha3_ControlPlaneConfig(in, out, s)
+// Convert_v1beta2_ControlPlaneConfig_To_v1alpha3_ControlPlaneConfig is an autogenerated conversion function.
+func Convert_v1beta2_ControlPlaneConfig_To_v1alpha3_ControlPlaneConfig(in *v1beta2.ControlPlaneConfig, out *ControlPlaneConfig, s conversion.Scope) error {
+	return autoConvert_v1beta2_ControlPlaneConfig_To_v1alpha3_ControlPlaneConfig(in, out, s)
 }
 
-func autoConvert_v1alpha3_RollingUpdate_To_v1beta1_RollingUpdate(in *RollingUpdate, out *v1beta1.RollingUpdate, s conversion.Scope) error {
+func autoConvert_v1alpha3_RollingUpdate_To_v1beta2_RollingUpdate(in *RollingUpdate, out *v1beta2.RollingUpdate, s conversion.Scope) error {
 	out.MaxSurge = (*intstr.IntOrString)(unsafe.Pointer(in.MaxSurge))
 	return nil
 }
 
-// Convert_v1alpha3_RollingUpdate_To_v1beta1_RollingUpdate is an autogenerated conversion function.
-func Convert_v1alpha3_RollingUpdate_To_v1beta1_RollingUpdate(in *RollingUpdate, out *v1beta1.RollingUpdate, s conversion.Scope) error {
-	return autoConvert_v1alpha3_RollingUpdate_To_v1beta1_RollingUpdate(in, out, s)
+// Convert_v1alpha3_RollingUpdate_To_v1beta2_RollingUpdate is an autogenerated conversion function.
+func Convert_v1alpha3_RollingUpdate_To_v1beta2_RollingUpdate(in *RollingUpdate, out *v1beta2.RollingUpdate, s conversion.Scope) error {
+	return autoConvert_v1alpha3_RollingUpdate_To_v1beta2_RollingUpdate(in, out, s)
 }
 
-func autoConvert_v1beta1_RollingUpdate_To_v1alpha3_RollingUpdate(in *v1beta1.RollingUpdate, out *RollingUpdate, s conversion.Scope) error {
+func autoConvert_v1beta2_RollingUpdate_To_v1alpha3_RollingUpdate(in *v1beta2.RollingUpdate, out *RollingUpdate, s conversion.Scope) error {
 	out.MaxSurge = (*intstr.IntOrString)(unsafe.Pointer(in.MaxSurge))
 	return nil
 }
 
-// Convert_v1beta1_RollingUpdate_To_v1alpha3_RollingUpdate is an autogenerated conversion function.
-func Convert_v1beta1_RollingUpdate_To_v1alpha3_RollingUpdate(in *v1beta1.RollingUpdate, out *RollingUpdate, s conversion.Scope) error {
-	return autoConvert_v1beta1_RollingUpdate_To_v1alpha3_RollingUpdate(in, out, s)
+// Convert_v1beta2_RollingUpdate_To_v1alpha3_RollingUpdate is an autogenerated conversion function.
+func Convert_v1beta2_RollingUpdate_To_v1alpha3_RollingUpdate(in *v1beta2.RollingUpdate, out *RollingUpdate, s conversion.Scope) error {
+	return autoConvert_v1beta2_RollingUpdate_To_v1alpha3_RollingUpdate(in, out, s)
 }
 
-func autoConvert_v1alpha3_RolloutStrategy_To_v1beta1_RolloutStrategy(in *RolloutStrategy, out *v1beta1.RolloutStrategy, s conversion.Scope) error {
-	out.RollingUpdate = (*v1beta1.RollingUpdate)(unsafe.Pointer(in.RollingUpdate))
-	out.Type = v1beta1.RolloutStrategyType(in.Type)
+func autoConvert_v1alpha3_RolloutStrategy_To_v1beta2_RolloutStrategy(in *RolloutStrategy, out *v1beta2.RolloutStrategy, s conversion.Scope) error {
+	out.RollingUpdate = (*v1beta2.RollingUpdate)(unsafe.Pointer(in.RollingUpdate))
+	out.Type = v1beta2.RolloutStrategyType(in.Type)
 	return nil
 }
 
-// Convert_v1alpha3_RolloutStrategy_To_v1beta1_RolloutStrategy is an autogenerated conversion function.
-func Convert_v1alpha3_RolloutStrategy_To_v1beta1_RolloutStrategy(in *RolloutStrategy, out *v1beta1.RolloutStrategy, s conversion.Scope) error {
-	return autoConvert_v1alpha3_RolloutStrategy_To_v1beta1_RolloutStrategy(in, out, s)
+// Convert_v1alpha3_RolloutStrategy_To_v1beta2_RolloutStrategy is an autogenerated conversion function.
+func Convert_v1alpha3_RolloutStrategy_To_v1beta2_RolloutStrategy(in *RolloutStrategy, out *v1beta2.RolloutStrategy, s conversion.Scope) error {
+	return autoConvert_v1alpha3_RolloutStrategy_To_v1beta2_RolloutStrategy(in, out, s)
 }
 
-func autoConvert_v1beta1_RolloutStrategy_To_v1alpha3_RolloutStrategy(in *v1beta1.RolloutStrategy, out *RolloutStrategy, s conversion.Scope) error {
+func autoConvert_v1beta2_RolloutStrategy_To_v1alpha3_RolloutStrategy(in *v1beta2.RolloutStrategy, out *RolloutStrategy, s conversion.Scope) error {
 	out.RollingUpdate = (*RollingUpdate)(unsafe.Pointer(in.RollingUpdate))
 	out.Type = RolloutStrategyType(in.Type)
 	return nil
 }
 
-// Convert_v1beta1_RolloutStrategy_To_v1alpha3_RolloutStrategy is an autogenerated conversion function.
-func Convert_v1beta1_RolloutStrategy_To_v1alpha3_RolloutStrategy(in *v1beta1.RolloutStrategy, out *RolloutStrategy, s conversion.Scope) error {
-	return autoConvert_v1beta1_RolloutStrategy_To_v1alpha3_RolloutStrategy(in, out, s)
+// Convert_v1beta2_RolloutStrategy_To_v1alpha3_RolloutStrategy is an autogenerated conversion function.
+func Convert_v1beta2_RolloutStrategy_To_v1alpha3_RolloutStrategy(in *v1beta2.RolloutStrategy, out *RolloutStrategy, s conversion.Scope) error {
+	return autoConvert_v1beta2_RolloutStrategy_To_v1alpha3_RolloutStrategy(in, out, s)
 }
 
-func autoConvert_v1alpha3_TalosControlPlane_To_v1beta1_TalosControlPlane(in *TalosControlPlane, out *v1beta1.TalosControlPlane, s conversion.Scope) error {
+func autoConvert_v1alpha3_TalosControlPlane_To_v1beta2_TalosControlPlane(in *TalosControlPlane, out *v1beta2.TalosControlPlane, s conversion.Scope) error {
 	out.ObjectMeta = in.ObjectMeta
-	if err := Convert_v1alpha3_TalosControlPlaneSpec_To_v1beta1_TalosControlPlaneSpec(&in.Spec, &out.Spec, s); err != nil {
+	if err := Convert_v1alpha3_TalosControlPlaneSpec_To_v1beta2_TalosControlPlaneSpec(&in.Spec, &out.Spec, s); err != nil {
 		return err
 	}
-	if err := Convert_v1alpha3_TalosControlPlaneStatus_To_v1beta1_TalosControlPlaneStatus(&in.Status, &out.Status, s); err != nil {
+	if err := Convert_v1alpha3_TalosControlPlaneStatus_To_v1beta2_TalosControlPlaneStatus(&in.Status, &out.Status, s); err != nil {
 		return err
 	}
 	return nil
 }
 
-// Convert_v1alpha3_TalosControlPlane_To_v1beta1_TalosControlPlane is an autogenerated conversion function.
-func Convert_v1alpha3_TalosControlPlane_To_v1beta1_TalosControlPlane(in *TalosControlPlane, out *v1beta1.TalosControlPlane, s conversion.Scope) error {
-	return autoConvert_v1alpha3_TalosControlPlane_To_v1beta1_TalosControlPlane(in, out, s)
+// Convert_v1alpha3_TalosControlPlane_To_v1beta2_TalosControlPlane is an autogenerated conversion function.
+func Convert_v1alpha3_TalosControlPlane_To_v1beta2_TalosControlPlane(in *TalosControlPlane, out *v1beta2.TalosControlPlane, s conversion.Scope) error {
+	return autoConvert_v1alpha3_TalosControlPlane_To_v1beta2_TalosControlPlane(in, out, s)
 }
 
-func autoConvert_v1beta1_TalosControlPlane_To_v1alpha3_TalosControlPlane(in *v1beta1.TalosControlPlane, out *TalosControlPlane, s conversion.Scope) error {
+func autoConvert_v1beta2_TalosControlPlane_To_v1alpha3_TalosControlPlane(in *v1beta2.TalosControlPlane, out *TalosControlPlane, s conversion.Scope) error {
 	out.ObjectMeta = in.ObjectMeta
-	if err := Convert_v1beta1_TalosControlPlaneSpec_To_v1alpha3_TalosControlPlaneSpec(&in.Spec, &out.Spec, s); err != nil {
+	if err := Convert_v1beta2_TalosControlPlaneSpec_To_v1alpha3_TalosControlPlaneSpec(&in.Spec, &out.Spec, s); err != nil {
 		return err
 	}
-	if err := Convert_v1beta1_TalosControlPlaneStatus_To_v1alpha3_TalosControlPlaneStatus(&in.Status, &out.Status, s); err != nil {
+	if err := Convert_v1beta2_TalosControlPlaneStatus_To_v1alpha3_TalosControlPlaneStatus(&in.Status, &out.Status, s); err != nil {
 		return err
 	}
 	return nil
 }
 
-// Convert_v1beta1_TalosControlPlane_To_v1alpha3_TalosControlPlane is an autogenerated conversion function.
-func Convert_v1beta1_TalosControlPlane_To_v1alpha3_TalosControlPlane(in *v1beta1.TalosControlPlane, out *TalosControlPlane, s conversion.Scope) error {
-	return autoConvert_v1beta1_TalosControlPlane_To_v1alpha3_TalosControlPlane(in, out, s)
+// Convert_v1beta2_TalosControlPlane_To_v1alpha3_TalosControlPlane is an autogenerated conversion function.
+func Convert_v1beta2_TalosControlPlane_To_v1alpha3_TalosControlPlane(in *v1beta2.TalosControlPlane, out *TalosControlPlane, s conversion.Scope) error {
+	return autoConvert_v1beta2_TalosControlPlane_To_v1alpha3_TalosControlPlane(in, out, s)
 }
 
-func autoConvert_v1alpha3_TalosControlPlaneList_To_v1beta1_TalosControlPlaneList(in *TalosControlPlaneList, out *v1beta1.TalosControlPlaneList, s conversion.Scope) error {
+func autoConvert_v1alpha3_TalosControlPlaneList_To_v1beta2_TalosControlPlaneList(in *TalosControlPlaneList, out *v1beta2.TalosControlPlaneList, s conversion.Scope) error {
 	out.ListMeta = in.ListMeta
 	if in.Items != nil {
 		in, out := &in.Items, &out.Items
-		*out = make([]v1beta1.TalosControlPlane, len(*in))
+		*out = make([]v1beta2.TalosControlPlane, len(*in))
 		for i := range *in {
-			if err := Convert_v1alpha3_TalosControlPlane_To_v1beta1_TalosControlPlane(&(*in)[i], &(*out)[i], s); err != nil {
+			if err := Convert_v1alpha3_TalosControlPlane_To_v1beta2_TalosControlPlane(&(*in)[i], &(*out)[i], s); err != nil {
 				return err
 			}
 		}
@@ -263,18 +263,18 @@ func autoConvert_v1alpha3_TalosControlPlaneList_To_v1beta1_TalosControlPlaneList
 	return nil
 }
 
-// Convert_v1alpha3_TalosControlPlaneList_To_v1beta1_TalosControlPlaneList is an autogenerated conversion function.
-func Convert_v1alpha3_TalosControlPlaneList_To_v1beta1_TalosControlPlaneList(in *TalosControlPlaneList, out *v1beta1.TalosControlPlaneList, s conversion.Scope) error {
-	return autoConvert_v1alpha3_TalosControlPlaneList_To_v1beta1_TalosControlPlaneList(in, out, s)
+// Convert_v1alpha3_TalosControlPlaneList_To_v1beta2_TalosControlPlaneList is an autogenerated conversion function.
+func Convert_v1alpha3_TalosControlPlaneList_To_v1beta2_TalosControlPlaneList(in *TalosControlPlaneList, out *v1beta2.TalosControlPlaneList, s conversion.Scope) error {
+	return autoConvert_v1alpha3_TalosControlPlaneList_To_v1beta2_TalosControlPlaneList(in, out, s)
 }
 
-func autoConvert_v1beta1_TalosControlPlaneList_To_v1alpha3_TalosControlPlaneList(in *v1beta1.TalosControlPlaneList, out *TalosControlPlaneList, s conversion.Scope) error {
+func autoConvert_v1beta2_TalosControlPlaneList_To_v1alpha3_TalosControlPlaneList(in *v1beta2.TalosControlPlaneList, out *TalosControlPlaneList, s conversion.Scope) error {
 	out.ListMeta = in.ListMeta
 	if in.Items != nil {
 		in, out := &in.Items, &out.Items
 		*out = make([]TalosControlPlane, len(*in))
 		for i := range *in {
-			if err := Convert_v1beta1_TalosControlPlane_To_v1alpha3_TalosControlPlane(&(*in)[i], &(*out)[i], s); err != nil {
+			if err := Convert_v1beta2_TalosControlPlane_To_v1alpha3_TalosControlPlane(&(*in)[i], &(*out)[i], s); err != nil {
 				return err
 			}
 		}
@@ -284,28 +284,28 @@ func autoConvert_v1beta1_TalosControlPlaneList_To_v1alpha3_TalosControlPlaneList
 	return nil
 }
 
-// Convert_v1beta1_TalosControlPlaneList_To_v1alpha3_TalosControlPlaneList is an autogenerated conversion function.
-func Convert_v1beta1_TalosControlPlaneList_To_v1alpha3_TalosControlPlaneList(in *v1beta1.TalosControlPlaneList, out *TalosControlPlaneList, s conversion.Scope) error {
-	return autoConvert_v1beta1_TalosControlPlaneList_To_v1alpha3_TalosControlPlaneList(in, out, s)
+// Convert_v1beta2_TalosControlPlaneList_To_v1alpha3_TalosControlPlaneList is an autogenerated conversion function.
+func Convert_v1beta2_TalosControlPlaneList_To_v1alpha3_TalosControlPlaneList(in *v1beta2.TalosControlPlaneList, out *TalosControlPlaneList, s conversion.Scope) error {
+	return autoConvert_v1beta2_TalosControlPlaneList_To_v1alpha3_TalosControlPlaneList(in, out, s)
 }
 
-func autoConvert_v1alpha3_TalosControlPlaneSpec_To_v1beta1_TalosControlPlaneSpec(in *TalosControlPlaneSpec, out *v1beta1.TalosControlPlaneSpec, s conversion.Scope) error {
+func autoConvert_v1alpha3_TalosControlPlaneSpec_To_v1beta2_TalosControlPlaneSpec(in *TalosControlPlaneSpec, out *v1beta2.TalosControlPlaneSpec, s conversion.Scope) error {
 	out.Replicas = (*int32)(unsafe.Pointer(in.Replicas))
 	out.Version = in.Version
 	// WARNING: in.InfrastructureTemplate requires manual conversion: does not exist in peer-type
-	if err := Convert_v1alpha3_ControlPlaneConfig_To_v1beta1_ControlPlaneConfig(&in.ControlPlaneConfig, &out.ControlPlaneConfig, s); err != nil {
+	if err := Convert_v1alpha3_ControlPlaneConfig_To_v1beta2_ControlPlaneConfig(&in.ControlPlaneConfig, &out.ControlPlaneConfig, s); err != nil {
 		return err
 	}
-	out.RolloutStrategy = (*v1beta1.RolloutStrategy)(unsafe.Pointer(in.RolloutStrategy))
+	out.RolloutStrategy = (*v1beta2.RolloutStrategy)(unsafe.Pointer(in.RolloutStrategy))
 	return nil
 }
 
-func autoConvert_v1beta1_TalosControlPlaneSpec_To_v1alpha3_TalosControlPlaneSpec(in *v1beta1.TalosControlPlaneSpec, out *TalosControlPlaneSpec, s conversion.Scope) error {
+func autoConvert_v1beta2_TalosControlPlaneSpec_To_v1alpha3_TalosControlPlaneSpec(in *v1beta2.TalosControlPlaneSpec, out *TalosControlPlaneSpec, s conversion.Scope) error {
 	out.Replicas = (*int32)(unsafe.Pointer(in.Replicas))
 	out.Version = in.Version
 	// WARNING: in.MachineTemplate requires manual conversion: does not exist in peer-type
 	// WARNING: in.MachineNamingStrategy requires manual conversion: does not exist in peer-type
-	if err := Convert_v1beta1_ControlPlaneConfig_To_v1alpha3_ControlPlaneConfig(&in.ControlPlaneConfig, &out.ControlPlaneConfig, s); err != nil {
+	if err := Convert_v1beta2_ControlPlaneConfig_To_v1alpha3_ControlPlaneConfig(&in.ControlPlaneConfig, &out.ControlPlaneConfig, s); err != nil {
 		return err
 	}
 	out.RolloutStrategy = (*RolloutStrategy)(unsafe.Pointer(in.RolloutStrategy))
@@ -313,7 +313,7 @@ func autoConvert_v1beta1_TalosControlPlaneSpec_To_v1alpha3_TalosControlPlaneSpec
 	return nil
 }
 
-func autoConvert_v1alpha3_TalosControlPlaneStatus_To_v1beta1_TalosControlPlaneStatus(in *TalosControlPlaneStatus, out *v1beta1.TalosControlPlaneStatus, s conversion.Scope) error {
+func autoConvert_v1alpha3_TalosControlPlaneStatus_To_v1beta2_TalosControlPlaneStatus(in *TalosControlPlaneStatus, out *v1beta2.TalosControlPlaneStatus, s conversion.Scope) error {
 	out.Selector = in.Selector
 	if err := v1.Convert_int32_To_Pointer_int32(&in.Replicas, &out.Replicas, s); err != nil {
 		return err
@@ -344,7 +344,7 @@ func autoConvert_v1alpha3_TalosControlPlaneStatus_To_v1beta1_TalosControlPlaneSt
 	return nil
 }
 
-func autoConvert_v1beta1_TalosControlPlaneStatus_To_v1alpha3_TalosControlPlaneStatus(in *v1beta1.TalosControlPlaneStatus, out *TalosControlPlaneStatus, s conversion.Scope) error {
+func autoConvert_v1beta2_TalosControlPlaneStatus_To_v1alpha3_TalosControlPlaneStatus(in *v1beta2.TalosControlPlaneStatus, out *TalosControlPlaneStatus, s conversion.Scope) error {
 	if in.Conditions != nil {
 		in, out := &in.Conditions, &out.Conditions
 		*out = make(Conditions, len(*in))

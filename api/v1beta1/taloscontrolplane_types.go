@@ -282,11 +282,11 @@ type TalosControlPlaneStatus struct {
 	// Total number of non-terminated machines targeted by this control plane
 	// (their labels match the selector).
 	// +optional
-	Replicas *int32 `json:"replicas,omitempty"`
+	Replicas int32 `json:"replicas,omitempty"`
 
 	// Total number of fully running and ready control plane machines.
 	// +optional
-	ReadyReplicas *int32 `json:"readyReplicas,omitempty"`
+	ReadyReplicas int32 `json:"readyReplicas,omitempty"`
 
 	// AvailableReplicas is the number of available replicas for this ControlPlane.
 	// A machine is considered available when Machine's Available condition is true.
@@ -298,23 +298,8 @@ type TalosControlPlaneStatus struct {
 	// +optional
 	UpToDateReplicas *int32 `json:"upToDateReplicas,omitempty"`
 
-	// versions is the Kubernetes versions of the control plane machines, each with the number of
-	// machines at that version, ordered from the oldest version to the newest. A machine counts at
-	// the version its kubelet reports, and at the version it is asked to run while it reports none.
-	// Cluster API reads this field to tell when a control plane upgrade is over.
-	// +optional
-	// +listType=map
-	// +listMapKey=version
-	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:MaxItems=100
-	Versions []clusterv1.StatusVersion `json:"versions,omitempty"`
-
 	// version represents the minimum Kubernetes version for the control plane machines
-	// in the cluster. It is the first entry of versions, and stays on record while there is no
-	// machine.
-	//
-	// Deprecated: Cluster API reads this field only where versions is missing, and drops it with
-	// the next version of its contract. Use versions.
+	// in the cluster.
 	// +optional
 	Version *string `json:"version,omitempty"`
 
@@ -375,18 +360,8 @@ type TalosControlPlaneInitializationStatus struct {
 	ControlPlaneInitialized *bool `json:"controlPlaneInitialized,omitempty"`
 }
 
-// The cluster.x-k8s.io/<contract> labels tell Cluster API which API versions of the kind implement
-// which version of its contract. They are declared per kind, not for every CRD at once in
-// config/crd: a version they name has to be one the CRD of the kind serves, and the kinds do not
-// serve the same versions.
-
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:path=taloscontrolplanes,shortName=tcp,scope=Namespaced,categories=cluster-api
-// +kubebuilder:metadata:labels="cluster.x-k8s.io/v1alpha3=v1alpha3"
-// +kubebuilder:metadata:labels="cluster.x-k8s.io/v1alpha4=v1alpha3"
-// +kubebuilder:metadata:labels="cluster.x-k8s.io/v1beta1=v1alpha3"
-// +kubebuilder:metadata:labels="cluster.x-k8s.io/v1beta2=v1beta1"
-// +kubebuilder:storageversion
 // +kubebuilder:subresource:status
 // +kubebuilder:subresource:scale:specpath=.spec.replicas,statuspath=.status.replicas,selectorpath=.status.selector
 // +kubebuilder:printcolumn:name="Initialized",type=boolean,JSONPath=".status.initialization.controlPlaneInitialized",description="This denotes whether or not the control plane has been initialized"
