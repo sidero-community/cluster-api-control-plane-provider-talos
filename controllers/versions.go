@@ -89,3 +89,17 @@ func olderVersion(a, b string) bool {
 
 	return a < b
 }
+
+// sameVersion reports whether a and b are the same Kubernetes version, however each is written:
+// a Machine's spec may say 1.34.0 where its node reports v1.34.0. Versions that cannot be read
+// are the same only if they are written the same.
+func sameVersion(a, b string) bool {
+	va, erra := semver.ParseTolerant(a)
+	vb, errb := semver.ParseTolerant(b)
+
+	if erra != nil || errb != nil {
+		return a == b
+	}
+
+	return version.Compare(va, vb, version.WithBuildTags()) == 0
+}

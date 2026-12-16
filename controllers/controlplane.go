@@ -246,20 +246,7 @@ func (c *ControlPlane) reconcileMachineUpToDateConditions(ctx context.Context, c
 			continue
 		}
 
-		if _, isOutdated := outdated[machine.Name]; isOutdated {
-			conditions.Set(machine, metav1.Condition{
-				Type:    clusterv1.MachineUpToDateCondition,
-				Status:  metav1.ConditionFalse,
-				Reason:  clusterv1.MachineNotUpToDateReason,
-				Message: c.notUpToDateMessage(machine),
-			})
-		} else {
-			conditions.Set(machine, metav1.Condition{
-				Type:   clusterv1.MachineUpToDateCondition,
-				Status: metav1.ConditionTrue,
-				Reason: clusterv1.MachineUpToDateReason,
-			})
-		}
+		conditions.Set(machine, c.machineUpToDateCondition(machine, outdated))
 
 		if err := helper.Patch(ctx, machine); err != nil {
 			errs = append(errs, errors.Wrapf(err, "failed to patch machine %s", machine.Name))
@@ -267,6 +254,61 @@ func (c *ControlPlane) reconcileMachineUpToDateConditions(ctx context.Context, c
 	}
 
 	return kerrors.NewAggregate(errs)
+}
+
+// machineUpToDateCondition is the UpToDate condition of a Machine, given the Machines whose spec
+// does not match the TalosControlPlane spec. It follows KubeadmControlPlane.
+//
+// A spec that matches is not the whole answer. The spec of a Machine that is updated in place is
+// the desired one from the moment the update is triggered, long before its node runs it; and what
+// the node runs is reported on the Machine. A Machine is up to date once both agree. Until then
+// its reason is Updating, which tells a Machine on its way there from one that needs something
+// done to it.
+//
+// The messages are lists, one "* ..." line per reason: the RollingOut condition of the
+// TalosControlPlane collects the lines of all Machines.
+func (c *ControlPlane) machineUpToDateCondition(machine *clusterv1.Machine, outdated collections.Machines) metav1.Condition {
+	notUpToDate := func(reason, message string) metav1.Condition {
+		return metav1.Condition{
+			Type:    clusterv1.MachineUpToDateCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  reason,
+			Message: message,
+		}
+	}
+
+	if _, isOutdated := outdated[machine.Name]; isOutdated {
+		return notUpToDate(clusterv1.MachineNotUpToDateReason, c.notUpToDateMessage(machine))
+	}
+
+	if isUpdatingInPlace(machine) {
+		message := "* In-place update in progress"
+		if updating := conditions.Get(machine, clusterv1.MachineUpdatingCondition); updating != nil && updating.Status == metav1.ConditionTrue && updating.Message != "" {
+			message = "* " + updating.Message
+		}
+
+		return notUpToDate(clusterv1.MachineUpToDateUpdatingReason, message)
+	}
+
+	if machine.Status.Version != "" && !sameVersion(machine.Status.Version, machine.Spec.Version) {
+		return notUpToDate(clusterv1.MachineUpToDateUpdatingReason,
+			fmt.Sprintf("* Machine.status.version %s, %s required", machine.Status.Version, machine.Spec.Version))
+	}
+
+	upToDate := metav1.Condition{
+		Type:   clusterv1.MachineUpToDateCondition,
+		Status: metav1.ConditionTrue,
+		Reason: clusterv1.MachineUpToDateReason,
+	}
+
+	// The last in-place update completed without being able to vouch for the result
+	// (updateStatus CompletedButDirty). The Machine counts as up to date, so that the rollout
+	// moves on to the next one, and says so.
+	if _, dirty := machine.Annotations[clusterv1.UpdateDirtyAnnotation]; dirty {
+		upToDate.Message = "In-place update completed, but the Machine might still differ from the desired state"
+	}
+
+	return upToDate
 }
 
 // notUpToDateMessage says which of the MatchesSpec checks a Machine fails, in the format the
