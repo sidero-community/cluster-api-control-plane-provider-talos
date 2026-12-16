@@ -43,7 +43,10 @@ type inPlacePlan struct {
 	// template (see rebuildInfraMachine).
 	currentInfraMachine *unstructured.Unstructured
 	desiredInfraMachine *unstructured.Unstructured
-	desiredTalosConfig  *cabptv1.TalosConfig
+	// currentTalosConfig is the TalosConfig as it is, desiredTalosConfig the same object with
+	// the spec the TalosControlPlane asks for.
+	currentTalosConfig *cabptv1.TalosConfig
+	desiredTalosConfig *cabptv1.TalosConfig
 }
 
 // rebuildsInfraMachine reports whether the plan replaces the InfraMachine's spec, which is the
@@ -579,6 +582,7 @@ func (r *TalosControlPlaneReconciler) buildInPlacePlan(
 
 	desiredTalosConfig := current.DeepCopy()
 	desiredTalosConfig.Spec = tcp.Spec.ControlPlaneConfig.ControlPlaneConfig
+	plan.currentTalosConfig = current
 	plan.desiredTalosConfig = desiredTalosConfig
 
 	return plan, nil

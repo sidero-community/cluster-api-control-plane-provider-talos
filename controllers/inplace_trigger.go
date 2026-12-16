@@ -94,23 +94,7 @@ func (r *TalosControlPlaneReconciler) triggerInPlaceUpdate(ctx context.Context, 
 	}
 
 	if plan.desiredTalosConfig != nil {
-		desired := plan.desiredTalosConfig.DeepCopy()
-		// Server-side apply refuses an object without apiVersion/kind, and the typed client
-		// strips TypeMeta when it reads one, so it has to be restored here.
-		desired.TypeMeta = metav1.TypeMeta{
-			APIVersion: cabptv1.GroupVersion.String(),
-			Kind:       "TalosConfig",
-		}
-		desired.ResourceVersion = ""
-		desired.ManagedFields = nil
-		desired.Labels = nil
-		desired.Annotations = map[string]string{
-			// CABPT's validating webhook admits a spec change only when this annotation is
-			// present, and regenerates the bootstrap data secret because of it.
-			clusterv1.UpdateInProgressAnnotation: "",
-		}
-
-		if err := ssa.Patch(ctx, r.Client, desired); err != nil {
+		if err := writeDesiredTalosConfig(ctx, r.Client, plan.currentTalosConfig, plan.desiredTalosConfig); err != nil {
 			return fmt.Errorf("failed to write desired TalosConfig for %s: %w", klog.KObj(plan.machine), err)
 		}
 	}
@@ -205,6 +189,32 @@ func (r *TalosControlPlaneReconciler) writeRebuiltInfraMachine(ctx context.Conte
 	}
 
 	return nil
+}
+
+// writeDesiredTalosConfig writes the spec an in-place update asks for to the TalosConfig of the
+// Machine, together with UpdateInProgressAnnotation. current is the TalosConfig as it is, desired
+// the same object with the new spec.
+//
+// A merge patch from the current object, not server-side apply, for the reason the rebuilt
+// InfraMachine is written with one (writeRebuiltInfraMachine). The TalosConfig was made with a
+// plain create, so the fields of its spec belong to the manager that created it, and an apply
+// takes a field away only when the applier is its only owner. A patch, a schematic or anything
+// else that was dropped from the controlPlaneConfig would stay on the TalosConfig: the Machine
+// would never match the TalosControlPlane again, and would be offered for an update for ever.
+// The patch writes null for what was dropped, whoever owns it. Nobody else writes this spec; the
+// bootstrap provider reports in the status.
+func writeDesiredTalosConfig(ctx context.Context, c client.Client, current, desired *cabptv1.TalosConfig) error {
+	desired = desired.DeepCopy()
+
+	if desired.Annotations == nil {
+		desired.Annotations = map[string]string{}
+	}
+
+	// CABPT's validating webhook admits a spec change only when this annotation is present, and
+	// regenerates the bootstrap data secret because of it.
+	desired.Annotations[clusterv1.UpdateInProgressAnnotation] = ""
+
+	return c.Patch(ctx, desired, client.MergeFrom(current))
 }
 
 // applyDesiredMachine server-side applies the Machine an in-place update asks for, and copies the
