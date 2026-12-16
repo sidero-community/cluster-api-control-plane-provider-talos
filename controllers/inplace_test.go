@@ -25,7 +25,7 @@ import (
 	runtimecatalog "sigs.k8s.io/cluster-api/api/runtime/catalog"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
 	runtimev1 "sigs.k8s.io/cluster-api/api/runtime/v1beta2"
-	"sigs.k8s.io/cluster-api/feature"
+	"sigs.k8s.io/cluster-api/pkg/features"
 	"sigs.k8s.io/cluster-api/util/collections"
 
 	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
@@ -195,7 +195,7 @@ func (f *inPlaceFixture) addMachine(name string, annotations map[string]string) 
 // place is exactly the concurrent control plane change the one-at-a-time rule exists to
 // prevent.
 func TestReconcileInPlaceUpdates_HoldsOthersWhileOneIsUpdating(t *testing.T) {
-	utilfeature.SetFeatureGateDuringTest(t, feature.Gates, feature.InPlaceUpdates, true)
+	utilfeature.SetFeatureGateDuringTest(t, features.Gates, features.InPlaceUpdates, true)
 
 	f := newInPlaceFixture(t, map[string]string{clusterv1.UpdateInProgressAnnotation: ""})
 	second := f.addMachine("machine-2", nil)
@@ -213,7 +213,7 @@ func TestReconcileInPlaceUpdates_HoldsOthersWhileOneIsUpdating(t *testing.T) {
 // Nothing the extension could take (here: no node yet) goes to the rollout path, as it
 // always has.
 func TestReconcileInPlaceUpdates_RollsOutWhenNoCandidate(t *testing.T) {
-	utilfeature.SetFeatureGateDuringTest(t, feature.Gates, feature.InPlaceUpdates, true)
+	utilfeature.SetFeatureGateDuringTest(t, features.Gates, features.InPlaceUpdates, true)
 
 	f := newInPlaceFixture(t, nil)
 	f.machine.Status.NodeRef = clusterv1.MachineNodeReference{}
@@ -230,7 +230,7 @@ func TestReconcileInPlaceUpdates_RollsOutWhenNoCandidate(t *testing.T) {
 // An unhealthy etcd defers the whole question. Previously it sent every outdated machine to
 // the rollout path, which is the worst possible reaction to an unhealthy control plane.
 func TestReconcileInPlaceUpdates_DefersWhileEtcdIsUnhealthy(t *testing.T) {
-	utilfeature.SetFeatureGateDuringTest(t, feature.Gates, feature.InPlaceUpdates, true)
+	utilfeature.SetFeatureGateDuringTest(t, features.Gates, features.InPlaceUpdates, true)
 
 	// The fixture has no talosconfig secret, so the etcd health check cannot reach any node.
 	f := newInPlaceFixture(t, nil)
@@ -273,7 +273,7 @@ func (f *inPlaceFixture) healthyControlPlane() (second *clusterv1.Machine, diale
 // update, as KCP's preflight checks hold a rollout: an update that left a kube-apiserver broken
 // must not roll on to the next machine.
 func TestReconcileInPlaceUpdates_DefersWhileComponentsAreUnhealthy(t *testing.T) {
-	utilfeature.SetFeatureGateDuringTest(t, feature.Gates, feature.InPlaceUpdates, true)
+	utilfeature.SetFeatureGateDuringTest(t, features.Gates, features.InPlaceUpdates, true)
 
 	f := newInPlaceFixture(t, nil)
 	_, dialer := f.healthyControlPlane()
@@ -295,7 +295,7 @@ func TestReconcileInPlaceUpdates_DefersWhileComponentsAreUnhealthy(t *testing.T)
 // The candidate's own components are not a reason to hold its update: the update may be
 // exactly what repairs them.
 func TestReconcileInPlaceUpdates_IgnoresTheCandidatesOwnComponents(t *testing.T) {
-	utilfeature.SetFeatureGateDuringTest(t, feature.Gates, feature.InPlaceUpdates, true)
+	utilfeature.SetFeatureGateDuringTest(t, features.Gates, features.InPlaceUpdates, true)
 
 	f := newInPlaceFixture(t, nil)
 	_, dialer := f.healthyControlPlane()

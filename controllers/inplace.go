@@ -17,7 +17,7 @@ import (
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
-	"sigs.k8s.io/cluster-api/feature"
+	"sigs.k8s.io/cluster-api/pkg/features"
 	"sigs.k8s.io/cluster-api/util/collections"
 
 	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
@@ -90,7 +90,7 @@ func (r *TalosControlPlaneReconciler) reconcileInPlaceUpdates(
 ) (inPlaceDecision, error) {
 	decision := newInPlaceDecision()
 
-	if !feature.Gates.Enabled(feature.InPlaceUpdates) || r.RuntimeClient == nil {
+	if !features.Gates.Enabled(features.InPlaceUpdates) || r.RuntimeClient == nil {
 		// Exactly the pre-in-place behaviour: everything outdated is rolled out.
 		decision.rollout = outdated
 

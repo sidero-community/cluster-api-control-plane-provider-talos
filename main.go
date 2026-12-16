@@ -32,7 +32,7 @@ import (
 	runtimev1 "sigs.k8s.io/cluster-api/api/runtime/v1beta2"
 	"sigs.k8s.io/cluster-api/controllers/clustercache"
 	"sigs.k8s.io/cluster-api/controllers/remote"
-	"sigs.k8s.io/cluster-api/feature"
+	"sigs.k8s.io/cluster-api/pkg/features"
 	"sigs.k8s.io/cluster-api/util/flags"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -72,7 +72,7 @@ func init() {
 
 // InitFlags initializes the flags.
 func InitFlags(fs *pflag.FlagSet) {
-	feature.MutableGates.AddFlag(fs)
+	features.MutableGates.AddFlag(fs)
 
 	logsv1.AddFlags(logOptions, fs)
 
@@ -185,7 +185,7 @@ func main() {
 	// The runtime client is only built when in-place updates are enabled; leaving it nil is
 	// what makes the reconciler skip the in-place path entirely.
 	var runtimeCaller runtimeclient.Caller
-	if feature.Gates.Enabled(feature.InPlaceUpdates) {
+	if features.Gates.Enabled(features.InPlaceUpdates) {
 		setupLog.Info("in-place updates are enabled")
 
 		runtimeCaller = runtimeclient.New(mgr.GetAPIReader())
