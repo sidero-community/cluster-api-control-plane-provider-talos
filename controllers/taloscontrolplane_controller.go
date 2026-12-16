@@ -196,7 +196,7 @@ func (r *TalosControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		// Make TCP to requeue in case status is not ready, so we can check for node status without waiting for a full resync (by default 10 minutes).
 		// Only requeue if we are not going in exponential backoff due to error, or if we are not already re-queueing, or if the object has a deletion timestamp.
 		if reterr == nil && res.RequeueAfter <= 0 && tcp.ObjectMeta.DeletionTimestamp.IsZero() {
-			if tcp.Status.ReadyReplicas == 0 || tcp.Status.ReadyReplicas < tcp.Status.Replicas {
+			if ready := ptr.Deref(tcp.Status.ReadyReplicas, 0); ready == 0 || ready < ptr.Deref(tcp.Status.Replicas, 0) {
 				res = ctrl.Result{RequeueAfter: 20 * time.Second}
 			}
 		}
@@ -662,8 +662,8 @@ func (r *TalosControlPlaneReconciler) updateStatus(ctx context.Context, tcp *con
 	replicas := int32(nonDeletingMachines.Len())
 
 	// set basic data that does not require interacting with the workload cluster
-	tcp.Status.Replicas = replicas
-	tcp.Status.ReadyReplicas = 0
+	tcp.Status.Replicas = new(replicas)
+	tcp.Status.ReadyReplicas = ptr.To[int32](0)
 	tcp.Status.AvailableReplicas = ptr.To[int32](0)
 	tcp.Status.UpToDateReplicas = ptr.To[int32](0)
 
@@ -672,10 +672,10 @@ func (r *TalosControlPlaneReconciler) updateStatus(ctx context.Context, tcp *con
 		return nil
 	}
 
-	lowestVersion := nonDeletingMachines.LowestVersion()
-	if lowestVersion != "" {
-		tcp.Status.Version = &lowestVersion
-	}
+	// A machine that is on its way out still runs its version, so all of them count here, as they
+	// do for the Kubeadm control plane: an upgrade is over when the last old machine is gone, not
+	// when its deletion was asked for.
+	setStatusVersions(tcp, collections.FromMachineList(&ownedMachines))
 
 	controlPlane, err := newControlPlane(ctx, r.Client, cluster, tcp, nonDeletingMachines)
 	if err != nil {
@@ -713,7 +713,7 @@ func (r *TalosControlPlaneReconciler) updateStatus(ctx context.Context, tcp *con
 
 	tcp.Status.AvailableReplicas = new(availableReplicas)
 	tcp.Status.UpToDateReplicas = new(upToDateReplicas)
-	tcp.Status.ReadyReplicas = readyReplicas
+	tcp.Status.ReadyReplicas = new(readyReplicas)
 
 	// The Initialized condition always reflects the status field, whatever the probe below finds.
 	defer setInitializedCondition(tcp)
@@ -760,7 +760,7 @@ func (r *TalosControlPlaneReconciler) updateStatus(ctx context.Context, tcp *con
 		Reason: controlplanev1.AvailableReason,
 	})
 
-	r.Log.Info("ready replicas", "count", tcp.Status.ReadyReplicas)
+	r.Log.Info("ready replicas", "count", readyReplicas)
 
 	return nil
 }

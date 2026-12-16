@@ -14,6 +14,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	utilconversion "sigs.k8s.io/cluster-api/util/conversion"
 	"sigs.k8s.io/randfill"
 
@@ -152,8 +153,8 @@ func TestControlPlaneStatusConvertFromDerivesTheLegacyFields(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "cp", Namespace: "default"},
 		Status: cpv1beta1.TalosControlPlaneStatus{
 			Initialization:   cpv1beta1.TalosControlPlaneInitializationStatus{ControlPlaneInitialized: new(true)},
-			Replicas:         3,
-			ReadyReplicas:    2,
+			Replicas:         ptr.To[int32](3),
+			ReadyReplicas:    ptr.To[int32](2),
 			UpToDateReplicas: ptr.To[int32](1),
 			Conditions: []metav1.Condition{{
 				Type: "Available", Status: metav1.ConditionTrue, Reason: "Available", LastTransitionTime: transition,
@@ -223,4 +224,58 @@ func TestTalosControlPlaneRoundTripPreservesBootstrappedMachine(t *testing.T) {
 	require.NoError(t, spoke.ConvertTo(restored))
 	require.True(t, restored.Status.Bootstrapped)
 	require.Equal(t, "cp-1", restored.Status.BootstrappedMachine)
+}
+
+// v1alpha3 has no status.versions and no status.version; both only survive through the stash.
+func TestTalosControlPlaneRoundTripPreservesVersions(t *testing.T) {
+	hub := &cpv1beta1.TalosControlPlane{
+		ObjectMeta: metav1.ObjectMeta{Name: "tcp", Namespace: "default"},
+		Status: cpv1beta1.TalosControlPlaneStatus{
+			Versions: []clusterv1.StatusVersion{{Version: "v1.34.0", Replicas: 2}, {Version: "v1.35.0", Replicas: 1}},
+			Version:  new("v1.34.0"), //nolint:staticcheck // the deprecated field has to survive the round trip too.
+		},
+	}
+
+	spoke := &TalosControlPlane{}
+	require.NoError(t, spoke.ConvertFrom(hub))
+
+	restored := &cpv1beta1.TalosControlPlane{}
+	require.NoError(t, spoke.ConvertTo(restored))
+	require.Equal(t, hub.Status.Versions, restored.Status.Versions)
+	require.Equal(t, hub.Status.Version, restored.Status.Version) //nolint:staticcheck // the deprecated field has to survive the round trip too.
+}
+
+// The hub tells a counter that is zero from one that was never set, and v1alpha3 cannot.
+func TestTalosControlPlaneRoundTripKeepsZeroAndUnsetReplicasApart(t *testing.T) {
+	for name, status := range map[string]cpv1beta1.TalosControlPlaneStatus{
+		"never set":  {},
+		"zero":       {Replicas: new(int32(0)), ReadyReplicas: new(int32(0))},
+		"counted":    {Replicas: new(int32(3)), ReadyReplicas: new(int32(2))},
+		"none ready": {Replicas: new(int32(3)), ReadyReplicas: new(int32(0))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hub := &cpv1beta1.TalosControlPlane{ObjectMeta: metav1.ObjectMeta{Name: "tcp", Namespace: "default"}, Status: status}
+
+			spoke := &TalosControlPlane{}
+			require.NoError(t, spoke.ConvertFrom(hub))
+
+			restored := &cpv1beta1.TalosControlPlane{}
+			require.NoError(t, spoke.ConvertTo(restored))
+			require.Equal(t, status.Replicas, restored.Status.Replicas)
+			require.Equal(t, status.ReadyReplicas, restored.Status.ReadyReplicas)
+		})
+	}
+}
+
+// An object that only ever existed as v1alpha3 has counters and no stash.
+func TestControlPlaneStatusConvertToCarriesTheReplicaCounters(t *testing.T) {
+	spoke := &TalosControlPlane{
+		ObjectMeta: metav1.ObjectMeta{Name: "tcp", Namespace: "default"},
+		Status:     TalosControlPlaneStatus{Replicas: 3, ReadyReplicas: 2},
+	}
+
+	hub := &cpv1beta1.TalosControlPlane{}
+	require.NoError(t, spoke.ConvertTo(hub))
+	require.Equal(t, new(int32(3)), hub.Status.Replicas)
+	require.Equal(t, new(int32(2)), hub.Status.ReadyReplicas)
 }

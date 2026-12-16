@@ -600,10 +600,10 @@ func (suite *ControllersSuite) TestReconcileInitializeControlPlane() {
 		g.Expect(tcp.Finalizers).To(ContainElement(controlplanev1.TalosControlPlaneFinalizer))
 
 		g.Expect(tcp.Status.Selector).NotTo(BeEmpty())
-		g.Expect(tcp.Status.Replicas).To(BeEquivalentTo(1))
+		g.Expect(tcp.Status.Replicas).To(HaveValue(BeEquivalentTo(1)))
 		g.Expect(tcp.Status.UpToDateReplicas).To(HaveValue(BeEquivalentTo(1)))
 		g.Expect(conditions.IsTrue(tcp, string(controlplanev1.AvailableCondition))).To(BeTrue())
-		g.Expect(tcp.Status.ReadyReplicas).To(BeEquivalentTo(1))
+		g.Expect(tcp.Status.ReadyReplicas).To(HaveValue(BeEquivalentTo(1)))
 
 		machineList := &clusterv1.MachineList{}
 		g.Expect(fakeClient.List(suite.ctx, machineList, client.InNamespace(cluster.Namespace))).To(Succeed())
@@ -661,10 +661,10 @@ func (suite *ControllersSuite) TestRollingUpdate() {
 		g.Expect(tcp.Finalizers).To(ContainElement(controlplanev1.TalosControlPlaneFinalizer))
 
 		g.Expect(tcp.Status.Selector).NotTo(BeEmpty())
-		g.Expect(tcp.Status.Replicas).To(BeEquivalentTo(2))
+		g.Expect(tcp.Status.Replicas).To(HaveValue(BeEquivalentTo(2)))
 		g.Expect(tcp.Status.UpToDateReplicas).To(HaveValue(BeEquivalentTo(2)))
 		g.Expect(conditions.IsTrue(tcp, string(controlplanev1.AvailableCondition))).To(BeTrue())
-		g.Expect(tcp.Status.ReadyReplicas).To(BeEquivalentTo(2))
+		g.Expect(tcp.Status.ReadyReplicas).To(HaveValue(BeEquivalentTo(2)))
 
 		machineList := &clusterv1.MachineList{}
 		g.Expect(fakeClient.List(suite.ctx, machineList, client.InNamespace(cluster.Namespace))).To(Succeed())
@@ -685,7 +685,7 @@ func (suite *ControllersSuite) TestRollingUpdate() {
 		g.Expect(err).NotTo(HaveOccurred())
 		suite.markMachinesReady(g, fakeClient, cluster.Namespace)
 		g.Expect(r.APIReader.Get(suite.ctx, client.ObjectKey{Name: tcp.Name, Namespace: tcp.Namespace}, tcp)).To(Succeed())
-		g.Expect(tcp.Status.ReadyReplicas).To(BeEquivalentTo(2))
+		g.Expect(tcp.Status.ReadyReplicas).To(HaveValue(BeEquivalentTo(2)))
 
 		machines := suite.getMachines(fakeClient, cluster)
 		for _, machine := range machines {
@@ -710,7 +710,7 @@ func (suite *ControllersSuite) TestRollingUpdate() {
 		g.Expect(err).NotTo(HaveOccurred())
 		suite.markMachinesReady(g, fakeClient, cluster.Namespace)
 		g.Expect(r.APIReader.Get(suite.ctx, client.ObjectKey{Name: tcp.Name, Namespace: tcp.Namespace}, tcp)).To(Succeed())
-		g.Expect(tcp.Status.ReadyReplicas).To(BeEquivalentTo(2))
+		g.Expect(tcp.Status.ReadyReplicas).To(HaveValue(BeEquivalentTo(2)))
 
 		machines := suite.getMachines(fakeClient, cluster)
 		for _, machine := range machines {
@@ -769,10 +769,12 @@ func (suite *ControllersSuite) TestUppercaseHostnames() {
 		g.Expect(tcp.Finalizers).To(ContainElement(controlplanev1.TalosControlPlaneFinalizer))
 
 		g.Expect(tcp.Status.Selector).NotTo(BeEmpty())
-		g.Expect(tcp.Status.Replicas).To(BeEquivalentTo(3))
+		g.Expect(tcp.Status.Replicas).To(HaveValue(BeEquivalentTo(3)))
+		g.Expect(tcp.Status.Versions).To(Equal([]clusterv1.StatusVersion{{Version: tcp.Spec.Version, Replicas: 3}}))
+		g.Expect(tcp.Status.Version).To(HaveValue(Equal(tcp.Spec.Version))) //nolint:staticcheck // the deprecated field is still reported.
 		g.Expect(tcp.Status.UpToDateReplicas).To(HaveValue(BeEquivalentTo(3)))
 		g.Expect(conditions.IsTrue(tcp, string(controlplanev1.AvailableCondition))).To(BeTrue())
-		g.Expect(tcp.Status.ReadyReplicas).To(BeEquivalentTo(3))
+		g.Expect(tcp.Status.ReadyReplicas).To(HaveValue(BeEquivalentTo(3)))
 
 		machineList := &clusterv1.MachineList{}
 		g.Expect(fakeClient.List(suite.ctx, machineList, client.InNamespace(cluster.Namespace))).To(Succeed())
@@ -853,8 +855,8 @@ func (suite *ControllersSuite) TestBootstrapsTheFirstMachineBeforeScalingUp() {
 		suite.markMachinesReady(g, fakeClient, cluster.Namespace)
 
 		g.Expect(r.APIReader.Get(suite.ctx, util.ObjectKey(tcp), tcp)).To(Succeed())
-		g.Expect(tcp.Status.Replicas).To(BeEquivalentTo(3))
-		g.Expect(tcp.Status.ReadyReplicas).To(BeEquivalentTo(3))
+		g.Expect(tcp.Status.Replicas).To(HaveValue(BeEquivalentTo(3)))
+		g.Expect(tcp.Status.ReadyReplicas).To(HaveValue(BeEquivalentTo(3)))
 	}, 15*time.Second).Should(Succeed())
 
 	cancel()

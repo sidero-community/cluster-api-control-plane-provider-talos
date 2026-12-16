@@ -69,6 +69,16 @@ func (src *TalosControlPlane) ConvertTo(dstRaw conversion.Hub) error {
 		dst.Status.Initialization = initialization
 	}
 
+	// Recover intent for the counters converted to *int32: v1alpha3 cannot tell a count of zero
+	// from a count that was never reported, so zero stays zero only when the hub said so.
+	var restoredReplicas, restoredReadyReplicas *int32
+	if ok {
+		restoredReplicas = restored.Status.Replicas
+		restoredReadyReplicas = restored.Status.ReadyReplicas
+	}
+	clusterv1.Convert_int32_To_Pointer_int32(src.Status.Replicas, ok, restoredReplicas, &dst.Status.Replicas)
+	clusterv1.Convert_int32_To_Pointer_int32(src.Status.ReadyReplicas, ok, restoredReadyReplicas, &dst.Status.ReadyReplicas)
+
 	// Recover hub-only fields preserved via the data annotation.
 	if ok {
 		dst.Spec.MachineNamingStrategy = restored.Spec.MachineNamingStrategy
@@ -85,6 +95,8 @@ func (src *TalosControlPlane) ConvertTo(dstRaw conversion.Hub) error {
 		dst.Status.UpToDateReplicas = restored.Status.UpToDateReplicas
 		dst.Status.LastRemediation = restored.Status.LastRemediation
 		dst.Status.BootstrappedMachine = restored.Status.BootstrappedMachine
+		// v1alpha3 reports one version only, the oldest; the breakdown by version lives in the hub.
+		dst.Status.Versions = restored.Status.Versions
 	}
 
 	return nil
@@ -219,8 +231,8 @@ func Convert_v1beta1_TalosControlPlaneStatus_To_v1alpha3_TalosControlPlaneStatus
 
 	// The generated conversion derives the old-shape conditions from the v1beta2 ones; the other
 	// legacy fields are derived from the v1beta2 status below.
-	out.Ready = in.ReadyReplicas > 0
-	out.UnavailableReplicas = in.Replicas - in.ReadyReplicas
+	out.Ready = ptr.Deref(in.ReadyReplicas, 0) > 0
+	out.UnavailableReplicas = ptr.Deref(in.Replicas, 0) - ptr.Deref(in.ReadyReplicas, 0)
 	out.FailureReason = nil
 	out.FailureMessage = nil
 

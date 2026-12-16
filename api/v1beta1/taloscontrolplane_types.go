@@ -282,11 +282,11 @@ type TalosControlPlaneStatus struct {
 	// Total number of non-terminated machines targeted by this control plane
 	// (their labels match the selector).
 	// +optional
-	Replicas int32 `json:"replicas,omitempty"`
+	Replicas *int32 `json:"replicas,omitempty"`
 
 	// Total number of fully running and ready control plane machines.
 	// +optional
-	ReadyReplicas int32 `json:"readyReplicas,omitempty"`
+	ReadyReplicas *int32 `json:"readyReplicas,omitempty"`
 
 	// AvailableReplicas is the number of available replicas for this ControlPlane.
 	// A machine is considered available when Machine's Available condition is true.
@@ -298,8 +298,23 @@ type TalosControlPlaneStatus struct {
 	// +optional
 	UpToDateReplicas *int32 `json:"upToDateReplicas,omitempty"`
 
+	// versions is the Kubernetes versions of the control plane machines, each with the number of
+	// machines at that version, ordered from the oldest version to the newest. A machine counts at
+	// the version its kubelet reports, and at the version it is asked to run while it reports none.
+	// Cluster API reads this field to tell when a control plane upgrade is over.
+	// +optional
+	// +listType=map
+	// +listMapKey=version
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=100
+	Versions []clusterv1.StatusVersion `json:"versions,omitempty"`
+
 	// version represents the minimum Kubernetes version for the control plane machines
-	// in the cluster.
+	// in the cluster. It is the first entry of versions, and stays on record while there is no
+	// machine.
+	//
+	// Deprecated: Cluster API reads this field only where versions is missing, and drops it with
+	// the next version of its contract. Use versions.
 	// +optional
 	Version *string `json:"version,omitempty"`
 

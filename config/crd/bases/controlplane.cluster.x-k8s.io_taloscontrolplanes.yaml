@@ -1062,8 +1062,40 @@ spec:
               version:
                 description: |-
                   version represents the minimum Kubernetes version for the control plane machines
-                  in the cluster.
+                  in the cluster. It is the first entry of versions, and stays on record while there is no
+                  machine.
+
+                  Deprecated: Cluster API reads this field only where versions is missing, and drops it with
+                  the next version of its contract. Use versions.
                 type: string
+              versions:
+                description: |-
+                  versions is the Kubernetes versions of the control plane machines, each with the number of
+                  machines at that version, ordered from the oldest version to the newest. A machine counts at
+                  the version its kubelet reports, and at the version it is asked to run while it reports none.
+                  Cluster API reads this field to tell when a control plane upgrade is over.
+                items:
+                  description: StatusVersion groups version-related status information.
+                  properties:
+                    replicas:
+                      description: replicas is the number of replicas at this version.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    version:
+                      description: version is the Kubernetes version.
+                      maxLength: 256
+                      minLength: 1
+                      type: string
+                  required:
+                  - version
+                  type: object
+                maxItems: 100
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - version
+                x-kubernetes-list-type: map
             type: object
         type: object
     served: true
