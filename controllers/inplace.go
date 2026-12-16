@@ -294,11 +294,13 @@ func (r *TalosControlPlaneReconciler) reconcileInPlaceUpdates(
 
 	// Machines already mid-update stay claimed so the rollout path leaves them alone until
 	// the core Machine controller clears the annotation.
-	for _, machine := range outdated {
-		if isUpdatingInPlace(machine) {
-			decision.claimed.Insert(machine)
-		}
-	}
+	//
+	// Every Machine of the control plane is looked at, not only the outdated ones: triggering
+	// the update writes the desired spec, so a Machine that is being updated is as a rule no
+	// longer outdated. It is still the one whose node may go down any moment. A Machine that is
+	// on its way out is left out, as it always was; Cluster API stops updating it, and nothing
+	// would end the wait for it.
+	decision.claimed = machinesUpdatingInPlace(controlPlane.Machines)
 
 	// One control plane machine at a time. An in-place update can reboot the node (a Talos
 	// upgrade always does), so concurrent updates would risk etcd quorum. The remaining
@@ -679,6 +681,12 @@ func machineList(machines collections.Machines) []clusterv1.Machine {
 	}
 
 	return out
+}
+
+// machinesUpdatingInPlace returns the Machines that are mid in-place update and are not being
+// deleted.
+func machinesUpdatingInPlace(machines collections.Machines) collections.Machines {
+	return machines.Filter(collections.Not(collections.HasDeletionTimestamp), isUpdatingInPlace)
 }
 
 // isUpdatingInPlace reports whether a Machine is mid in-place update.

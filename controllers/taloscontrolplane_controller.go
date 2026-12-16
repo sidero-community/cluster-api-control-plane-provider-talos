@@ -1096,13 +1096,23 @@ func (r *TalosControlPlaneReconciler) reconcileMachines(ctx context.Context, clu
 	}
 
 	if len(decision.claimed) > 0 {
-		logger.Info("machines updating in place", "machines", decision.claimed.Names())
+		// A machine is being updated in place. Like KubeadmControlPlane, the control plane waits for that to
+		// complete before it does anything else to its machines: the node may go down any moment, and neither
+		// another update nor a change of the etcd membership, which is what adding or removing a machine comes to,
+		// may meet it down. The update ends with a change to the Machine, which brings the control plane back.
+		waiting := outdated.Difference(decision.claimed)
+		updating := decision.claimed.Names()
+		slices.Sort(updating)
+
+		logger.Info("waiting for machines to be updated in place", "machines", updating, "outdated", waiting.Names())
 		conditions.Set(controlPlane.TCP, metav1.Condition{
-			Type:    string(controlplanev1.MachinesSpecUpToDateCondition),
-			Status:  metav1.ConditionFalse,
-			Reason:  controlplanev1.InPlaceUpdateInProgressReason,
-			Message: fmt.Sprintf("Updating %d replicas with outdated spec in place (%d replicas up to date)", len(outdated), len(controlPlane.Machines)-len(outdated)),
+			Type:   string(controlplanev1.MachinesSpecUpToDateCondition),
+			Status: metav1.ConditionFalse,
+			Reason: controlplanev1.InPlaceUpdateInProgressReason,
+			Message: fmt.Sprintf("Updating %s in place (%d replicas with outdated spec waiting)", strings.Join(updating, ", "), len(waiting)),
 		})
+
+		return ctrl.Result{}, nil
 	}
 
 	needRollout := decision.rollout
