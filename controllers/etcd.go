@@ -112,6 +112,20 @@ func (h etcdHealth) mayHaveQuorum() bool {
 	return h.healthy+(h.machines-h.inspected)+h.excluded >= h.quorum()
 }
 
+// hasLearner reports whether a member list a machine returned names a member that does not vote yet, whichever
+// machine it belongs to.
+func (h etcdHealth) hasLearner() bool {
+	for _, status := range h.statuses {
+		for _, member := range status.members {
+			if member.IsLearner {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
 // conditionReason returns the reason of the EtcdClusterHealthy condition when the healthcheck failed.
 func (h etcdHealth) conditionReason() string {
 	switch {

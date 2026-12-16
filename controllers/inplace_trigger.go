@@ -12,6 +12,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/resourceversion"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/klog/v2"
 	"k8s.io/utils/ptr"
@@ -39,8 +40,8 @@ import (
 //     The core Machine controller waits for it on all three objects before it will call the
 //     UpdateMachine hook.
 //  3. Mark the UpdateMachine hook pending, which releases the Machine controller to start.
-//  4. Wait until the client's cache shows that, so that no later reconcile sees the Machine as
-//     it was between the first and the last write (waitForTriggerInCache).
+//  4. Wait until the client's cache has caught up with that write, so that no later reconcile
+//     sees the Machine as it was between the first and the last write (waitForTriggerInCache).
 //
 // The annotations are removed by the core Machine controller once the update completes.
 func (r *TalosControlPlaneReconciler) triggerInPlaceUpdate(ctx context.Context, plan *inPlacePlan, affectsAvailability bool) error {
@@ -138,20 +139,27 @@ const (
 	triggerCachePoll = 50 * time.Millisecond
 )
 
-// waitForTriggerInCache waits until the client's cache shows the UpdateMachine hook pending on
-// machine, as KubeadmControlPlane waits for its cache after it triggers an update.
+// waitForTriggerInCache waits until the client's cache has caught up with the last write of a
+// trigger, the pending UpdateMachine hook, as KubeadmControlPlane waits for its cache after it
+// triggers an update. machine is the object that write was made with: it carries the
+// resourceVersion the write left.
 //
 // A Machine that carries the mark of an update and no pending hook is a trigger that stopped half
 // way, and is triggered again (machinesToCompleteTrigger). A cache that lags behind shows every
 // triggered Machine like that for a moment, between the first write of the trigger and the last.
 // A reconcile that saw it would trigger the update a second time, and when Cluster API had
-// finished the update meanwhile, that would start it over: the node would be restarted again. The
-// cache delivers what happened to an object in order, so once it has shown the pending hook it
-// never shows the moment before it again.
+// finished the update meanwhile, that would start it over: the node would be restarted again.
+//
+// The cache has caught up once it shows the version of the last write or a later one. What the
+// Machine looks like is no measure of it: without the mark it is a Machine whose update Cluster
+// API has finished already, and just as well one the cache has not seen the first write of. The
+// cache delivers what happened to an object in order, so past that version it never shows the
+// moments before it again.
 //
 // It gives up after triggerCacheWait and says so; the trigger itself is done either way.
 func (r *TalosControlPlaneReconciler) waitForTriggerInCache(ctx context.Context, machine *clusterv1.Machine) {
 	key := client.ObjectKeyFromObject(machine)
+	written := machine.ResourceVersion
 
 	err := wait.PollUntilContextTimeout(ctx, triggerCachePoll, triggerCacheWait, true, func(ctx context.Context) (bool, error) {
 		cached := &clusterv1.Machine{}
@@ -160,10 +168,12 @@ func (r *TalosControlPlaneReconciler) waitForTriggerInCache(ctx context.Context,
 			return apierrors.IsNotFound(err), nil
 		}
 
-		// No mark any more means Cluster API is past the update already.
-		_, marked := cached.Annotations[clusterv1.UpdateInProgressAnnotation]
+		if cmp, err := resourceversion.CompareResourceVersion(cached.ResourceVersion, written); err == nil {
+			return cmp >= 0, nil
+		}
 
-		return !marked || hooks.IsPending(runtimehooksv1.UpdateMachine, cached), nil
+		// Versions that cannot be compared leave what the Machine shows, the last write itself.
+		return hooks.IsPending(runtimehooksv1.UpdateMachine, cached), nil
 	})
 	if err != nil {
 		r.Log.Info("the cache does not show the triggered in-place update yet", "machine", klog.KObj(machine), "error", err.Error())

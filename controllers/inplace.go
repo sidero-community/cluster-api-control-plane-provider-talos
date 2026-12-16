@@ -75,6 +75,25 @@ type inPlaceDecision struct {
 	// hold is set when the extension was asked about a Machine and the answer is to do
 	// nothing yet. That Machine is in neither set.
 	hold *rolloutHold
+	// recheckAfter is set when the update of a Machine was put off for something whose end
+	// nothing tells the controller of: an etcd member that does not vote yet, etcd or a control
+	// plane component that is not healthy, a remediation that has not got to its replacement.
+	// The control plane is reconciled again after that time.
+	recheckAfter time.Duration
+}
+
+// inPlaceRecheckAfter is when the control plane looks again at an in-place update it put off: as
+// soon as a scale operation looks again at the preflight checks that held it.
+const inPlaceRecheckAfter = preflightFailedRequeueAfter
+
+// requeueForRecheck makes sure the control plane is reconciled again when an in-place update was
+// put off (inPlaceDecision.recheckAfter).
+func requeueForRecheck(res ctrl.Result, decision inPlaceDecision) ctrl.Result {
+	if decision.recheckAfter <= 0 {
+		return res
+	}
+
+	return util.LowestNonZeroResult(res, ctrl.Result{RequeueAfter: decision.recheckAfter})
 }
 
 // rolloutHold says why an outdated Machine that was offered to the extension is neither updated
@@ -363,6 +382,8 @@ func (r *TalosControlPlaneReconciler) reconcileInPlaceUpdates(
 		r.Log.Info("deferring in-place updates, the control plane is brought back to its size first",
 			"machines", len(controlPlane.Machines), "replicas", replicas, "remediationInProgress", remediationInProgress(tcp))
 
+		decision.recheckAfter = inPlaceRecheckAfter
+
 		return decision, nil
 	}
 
@@ -383,15 +404,24 @@ func (r *TalosControlPlaneReconciler) reconcileInPlaceUpdates(
 	if err != nil {
 		r.Log.WithValues("machine", klog.KObj(candidate)).Info("deferring in-place update, etcd is not healthy", "error", err.Error())
 
+		decision.recheckAfter = inPlaceRecheckAfter
+
 		return decision, nil
 	}
 
 	// Every Machine has to run a member that votes. The member of a Machine that has just joined
 	// is a learner until etcd promotes it: its service is healthy, and it counts for nothing when
 	// another member goes down. Two voting members and a learner are a cluster of two.
-	if health.healthy < health.machines {
+	//
+	// The member lists are looked at as well as the count. The count only knows a learner whose
+	// Machine it can tell, and a Machine that has just joined may have no node and no host name
+	// to tell it by yet. The promotion is etcd's business and changes no object the controller
+	// watches, so the control plane has to come back and look.
+	if health.healthy < health.machines || health.hasLearner() {
 		r.Log.WithValues("machine", klog.KObj(candidate)).Info("deferring in-place update, an etcd member is not a voting member yet",
 			"votingMembers", health.healthy, "machines", health.machines)
+
+		decision.recheckAfter = inPlaceRecheckAfter
 
 		return decision, nil
 	}
@@ -404,6 +434,8 @@ func (r *TalosControlPlaneReconciler) reconcileInPlaceUpdates(
 
 	if err := r.nodesHealthcheck(ctx, tcp, healthCheckable(machineList(others))); err != nil {
 		r.Log.WithValues("machine", klog.KObj(candidate)).Info("deferring in-place update, control plane components are not healthy", "error", err.Error())
+
+		decision.recheckAfter = inPlaceRecheckAfter
 
 		return decision, nil
 	}

@@ -1133,6 +1133,13 @@ func (r *TalosControlPlaneReconciler) reconcileMachines(ctx context.Context, clu
 		return ctrl.Result{}, err
 	}
 
+	// An update that was put off for something no object reports the end of is looked at again.
+	defer func() {
+		if err == nil {
+			res = requeueForRecheck(res, decision)
+		}
+	}()
+
 	if hold := decision.hold; hold != nil {
 		// The extension was asked about a machine and its answer is to do nothing yet: it has not decided, or it
 		// allows neither an in-place update nor a replacement. The machine waits like any other outdated machine
