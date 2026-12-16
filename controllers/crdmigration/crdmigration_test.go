@@ -5,37 +5,47 @@
 package crdmigration_test
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
+	cabptv1alpha3 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
+	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/controllers/crdmigrator"
 	"sigs.k8s.io/cluster-api/util/contract"
+	utilconversion "sigs.k8s.io/cluster-api/util/conversion"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/yaml"
 
+	controlplanev1alpha3 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1alpha3"
+	controlplanev1beta1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
 	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta2"
 	"github.com/siderolabs/cluster-api-control-plane-provider-talos/controllers/crdmigration"
 )
 
 const (
-	crdDir   = "../../config/crd/bases"
-	rolePath = "../../config/rbac/role.yaml"
+	crdDir           = "../../config/crd/bases"
+	rolePath         = "../../config/rbac/role.yaml"
+	webhookManifests = "../../config/webhook/manifests.yaml"
 )
 
 // providerCRDs reads the CRDs generated from the API types.
@@ -189,26 +199,11 @@ func setStorageVersion(crd *apiextensionsv1.CustomResourceDefinition, version st
 	}
 }
 
-// storedAsV1beta1 is an object of kind written in v1beta1, with the spec both kinds need.
-func storedAsV1beta1(t *testing.T, kind, name string, specPath ...string) *unstructured.Unstructured {
-	t.Helper()
-
-	obj := &unstructured.Unstructured{}
-	obj.SetAPIVersion(controlplanev1.GroupVersion.Group + "/v1beta1")
-	obj.SetKind(kind)
-	obj.SetNamespace(metav1.NamespaceDefault)
-	obj.SetName(name)
-
-	at := func(fields ...string) []string { return append(slices.Clone(specPath), fields...) }
-
-	require.NoError(t, unstructured.SetNestedField(obj.Object, "controlplane", at("controlPlaneConfig", "controlplane", "generateType")...))
-
-	return obj
-}
-
-// TestMigratorRewritesObjectsStoredInAnOldVersion runs the migrator against a real API server
-// that holds a TalosControlPlane and a TalosControlPlaneTemplate written while v1beta1 was the
-// storage version. It needs envtest's binaries (KUBEBUILDER_ASSETS), and is skipped without them.
+// TestMigratorRewritesObjectsStoredInAnOldVersion runs the migrator the way an upgrade meets it:
+// against an API server that holds objects written while v1beta1 was the storage version, with
+// the provider's conversion and admission webhooks behind the CRDs. The migrator reads every
+// stored object in the new storage version and writes it back, so both have to let it through. It
+// needs envtest's binaries (KUBEBUILDER_ASSETS), and is skipped without them.
 func TestMigratorRewritesObjectsStoredInAnOldVersion(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("set KUBEBUILDER_ASSETS to run the CRD migrator against an API server")
@@ -216,12 +211,29 @@ func TestMigratorRewritesObjectsStoredInAnOldVersion(t *testing.T) {
 
 	ctx := t.Context()
 
+	scheme := runtime.NewScheme()
+	require.NoError(t, clientgoscheme.AddToScheme(scheme))
+	require.NoError(t, apiextensionsv1.AddToScheme(scheme))
+	require.NoError(t, controlplanev1alpha3.AddToScheme(scheme))
+	require.NoError(t, controlplanev1beta1.AddToScheme(scheme))
+	require.NoError(t, controlplanev1.AddToScheme(scheme))
+
+	// v1alpha3 names the infrastructure template with its API version; one answer does here.
+	controlplanev1alpha3.SetAPIVersionGetter(func(gk schema.GroupKind) (string, error) {
+		return gk.Group + "/v1beta1", nil
+	})
+
 	crds := providerCRDs(t)
 	for _, crd := range crds {
 		setStorageVersion(crd, "v1beta1")
 	}
 
-	env := &envtest.Environment{CRDs: crds}
+	env := &envtest.Environment{
+		CRDs: crds,
+		// The scheme is how envtest knows which CRDs convert through a webhook.
+		CRDInstallOptions:     envtest.CRDInstallOptions{Scheme: scheme},
+		WebhookInstallOptions: envtest.WebhookInstallOptions{Paths: []string{webhookManifests}},
+	}
 
 	cfg, err := env.Start()
 	require.NoError(t, err)
@@ -232,22 +244,86 @@ func TestMigratorRewritesObjectsStoredInAnOldVersion(t *testing.T) {
 		}
 	})
 
-	scheme := runtime.NewScheme()
-	require.NoError(t, clientgoscheme.AddToScheme(scheme))
-	require.NoError(t, apiextensionsv1.AddToScheme(scheme))
-	require.NoError(t, controlplanev1.AddToScheme(scheme))
+	webhooks, err := ctrl.NewManager(cfg, ctrl.Options{
+		Scheme:  scheme,
+		Metrics: metricsserver.Options{BindAddress: "0"},
+		WebhookServer: webhook.NewServer(webhook.Options{
+			Host:    env.WebhookInstallOptions.LocalServingHost,
+			Port:    env.WebhookInstallOptions.LocalServingPort,
+			CertDir: env.WebhookInstallOptions.LocalServingCertDir,
+		}),
+	})
+	require.NoError(t, err)
+	require.NoError(t, (&controlplanev1.TalosControlPlane{}).SetupWebhookWithManager(webhooks))
+	require.NoError(t, (&controlplanev1.TalosControlPlaneTemplate{}).SetupWebhookWithManager(webhooks))
+
+	go func() {
+		if err := webhooks.Start(ctx); err != nil {
+			t.Errorf("running the webhooks: %v", err)
+		}
+	}()
+
+	address := net.JoinHostPort(env.WebhookInstallOptions.LocalServingHost, strconv.Itoa(env.WebhookInstallOptions.LocalServingPort))
+
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		conn, err := net.DialTimeout("tcp", address, time.Second)
+		if assert.NoError(collect, err) {
+			_ = conn.Close()
+		}
+	}, 30*time.Second, 200*time.Millisecond, "the webhook server did not come up")
 
 	c, err := client.New(cfg, client.Options{Scheme: scheme})
 	require.NoError(t, err)
 
-	// Written while v1beta1 is the storage version, so they are in etcd as v1beta1.
-	controlPlane := storedAsV1beta1(t, "TalosControlPlane", "control-plane", "spec")
-	require.NoError(t, unstructured.SetNestedField(controlPlane.Object, "v1.35.0", "spec", "version"))
-	require.NoError(t, unstructured.SetNestedStringMap(controlPlane.Object, map[string]string{
-		"apiGroup": "infrastructure.cluster.x-k8s.io", "kind": "TinkerbellMachineTemplate", "name": "control-plane",
-	}, "spec", "machineTemplate", "spec", "infrastructureRef"))
+	// Written while v1beta1 is the storage version, so all three are in etcd as v1beta1: a control
+	// plane with a status, one that came in as v1alpha3, and a template.
+	config := cabptv1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.14", RestrictJoin: true}
+	infrastructureRef := clusterv1.ContractVersionedObjectReference{
+		APIGroup: "infrastructure.cluster.x-k8s.io", Kind: "TinkerbellMachineTemplate", Name: "control-plane",
+	}
+
+	controlPlane := &controlplanev1beta1.TalosControlPlane{
+		ObjectMeta: metav1.ObjectMeta{Name: "from-v1beta1", Namespace: metav1.NamespaceDefault},
+		Spec: controlplanev1beta1.TalosControlPlaneSpec{
+			Replicas: new(int32(3)),
+			Version:  "v1.35.0",
+			MachineTemplate: controlplanev1beta1.TalosControlPlaneMachineTemplate{
+				Spec: controlplanev1beta1.TalosControlPlaneMachineTemplateSpec{InfrastructureRef: infrastructureRef},
+			},
+			ControlPlaneConfig: controlplanev1beta1.ControlPlaneConfig{ControlPlaneConfig: config},
+		},
+	}
 	require.NoError(t, c.Create(ctx, controlPlane))
-	require.NoError(t, c.Create(ctx, storedAsV1beta1(t, "TalosControlPlaneTemplate", "control-plane", "spec", "template", "spec")))
+
+	controlPlane.Status.Replicas = 3
+	controlPlane.Status.ReadyReplicas = 2
+	controlPlane.Status.Version = new("v1.35.0")
+	require.NoError(t, c.Status().Update(ctx, controlPlane))
+
+	oldest := &controlplanev1alpha3.TalosControlPlane{
+		ObjectMeta: metav1.ObjectMeta{Name: "from-v1alpha3", Namespace: metav1.NamespaceDefault},
+		Spec: controlplanev1alpha3.TalosControlPlaneSpec{
+			Replicas: new(int32(1)),
+			Version:  "v1.35.0",
+			InfrastructureTemplate: corev1.ObjectReference{
+				APIVersion: infrastructureRef.APIGroup + "/v1beta1", Kind: infrastructureRef.Kind, Name: infrastructureRef.Name,
+			},
+			ControlPlaneConfig: controlplanev1alpha3.ControlPlaneConfig{
+				ControlPlaneConfig: cabptv1alpha3.TalosConfigSpec{GenerateType: "controlplane"},
+			},
+		},
+	}
+	require.NoError(t, c.Create(ctx, oldest))
+
+	template := &controlplanev1beta1.TalosControlPlaneTemplate{
+		ObjectMeta: metav1.ObjectMeta{Name: "from-v1beta1", Namespace: metav1.NamespaceDefault},
+		Spec: controlplanev1beta1.TalosControlPlaneTemplateSpec{Template: controlplanev1beta1.TalosControlPlaneTemplateResource{
+			Spec: controlplanev1beta1.TalosControlPlaneTemplateResourceSpec{
+				ControlPlaneConfig: controlplanev1beta1.ControlPlaneConfig{ControlPlaneConfig: config},
+			},
+		}},
+	}
+	require.NoError(t, c.Create(ctx, template))
 
 	// What an upgrade of the provider does: v1beta2 becomes the storage version, and the CRDs
 	// record that objects of both versions may be stored.
@@ -255,6 +331,7 @@ func TestMigratorRewritesObjectsStoredInAnOldVersion(t *testing.T) {
 
 	for _, generated := range crds {
 		require.NoError(t, c.Get(ctx, client.ObjectKey{Name: generated.Name}, crd))
+		require.Equal(t, apiextensionsv1.WebhookConverter, crd.Spec.Conversion.Strategy, "the versions are meant to convert through the provider")
 		setStorageVersion(crd, "v1beta2")
 		require.NoError(t, c.Update(ctx, crd))
 		require.EventuallyWithT(t, func(collect *assert.CollectT) {
@@ -283,4 +360,26 @@ func TestMigratorRewritesObjectsStoredInAnOldVersion(t *testing.T) {
 			assert.Contains(collect, list.Items[i].Annotations, clusterv1.CRDMigrationObservedGenerationAnnotation, list.Items[i].Name)
 		}
 	}, time.Minute, 500*time.Millisecond)
+
+	// The rewrite changed how the objects are stored and nothing that they say.
+	hub := &controlplanev1.TalosControlPlane{}
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(controlPlane), hub))
+	assert.Equal(t, "v1.35.0", hub.Spec.Version)
+	assert.Equal(t, infrastructureRef, hub.Spec.MachineTemplate.Spec.InfrastructureRef)
+	assert.Equal(t, config, hub.Spec.ControlPlaneConfig.ControlPlaneConfig)
+	assert.Equal(t, new(int32(3)), hub.Status.Replicas)
+	assert.Equal(t, new(int32(2)), hub.Status.ReadyReplicas)
+	assert.Equal(t, new("v1.35.0"), hub.Status.Version) //nolint:staticcheck // the deprecated field is the one v1beta1 wrote.
+	assert.NotContains(t, hub.Annotations, utilconversion.DataAnnotation)
+	assert.Equal(t, int64(1), hub.Generation)
+
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(oldest), hub))
+	assert.Equal(t, infrastructureRef, hub.Spec.MachineTemplate.Spec.InfrastructureRef)
+	assert.Equal(t, "controlplane", hub.Spec.ControlPlaneConfig.ControlPlaneConfig.GenerateType)
+	assert.NotContains(t, hub.Annotations, utilconversion.DataAnnotation)
+
+	hubTemplate := &controlplanev1.TalosControlPlaneTemplate{}
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(template), hubTemplate))
+	assert.Equal(t, config, hubTemplate.Spec.Template.Spec.ControlPlaneConfig.ControlPlaneConfig)
+	assert.Equal(t, int64(1), hubTemplate.Generation)
 }
