@@ -76,6 +76,21 @@ type TalosControlPlaneTemplateMachineTemplateSpec struct {
 	// Deletion contains configuration options for Machine deletion.
 	// +optional
 	Deletion TalosControlPlaneMachineTemplateDeletionSpec `json:"deletion,omitempty,omitzero"`
+
+	// Taints are the node taints that Cluster API will manage on the control plane nodes.
+	// See TalosControlPlane's spec.machineTemplate.spec.taints.
+	//
+	// There can be at most 64 taints.
+	// A pod would have to tolerate all existing taints to run on the corresponding node.
+	//
+	// NOTE: This list is implemented as a "map" type, meaning that individual elements can be managed by different owners.
+	// +optional
+	// +listType=map
+	// +listMapKey=key
+	// +listMapKey=effect
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=64
+	Taints []clusterv1.MachineTaint `json:"taints,omitempty"`
 }
 
 // +kubebuilder:object:root=true

@@ -189,7 +189,7 @@ func TestStashHoldsOnlyWhatIsRestored(t *testing.T) {
 	require.Equal(t, hub.Status, restored.Status)
 }
 
-// A template without taints has the same fields in both versions, so nothing is stashed for it.
+// A template has the same fields in both versions, so nothing is stashed for it.
 func TestTemplateConversionStashesNothing(t *testing.T) {
 	hub := &controlplanev1beta2.TalosControlPlaneTemplate{
 		ObjectMeta: metav1.ObjectMeta{Name: "tcpt", Namespace: "default"},
@@ -212,64 +212,46 @@ func TestTemplateConversionStashesNothing(t *testing.T) {
 	require.Equal(t, hub, back)
 }
 
-func someTaints() []clusterv1.MachineTaint {
-	return []clusterv1.MachineTaint{
-		{Key: "example.com/dedicated", Value: "control-plane", Effect: corev1.TaintEffectNoSchedule, Propagation: clusterv1.MachineTaintPropagationAlways},
-		{Key: "example.com/warming-up", Effect: corev1.TaintEffectNoExecute, Propagation: clusterv1.MachineTaintPropagationOnInitialization},
-	}
-}
+// The taints of the machine template are a field of both versions and stay out of the stash. A
+// field that travels in the stash comes back when a server-side apply takes it away: the API
+// server drops it from the v1beta1 form of the object and converts that, with the annotation of
+// the object as it was, back to the hub.
+func TestTaintsConvertAsAFieldAndNotInTheStash(t *testing.T) {
+	taints := []clusterv1.MachineTaint{{
+		Key: "example.com/dedicated", Value: "control-plane", Effect: corev1.TaintEffectNoSchedule,
+		Propagation: clusterv1.MachineTaintPropagationAlways,
+	}}
 
-// v1beta1 has no machineTemplate.spec.taints: they survive a reader that writes the object back as
-// v1beta1 through the stash, and the stash holds nothing else of the spec.
-func TestTalosControlPlaneRoundTripPreservesTaints(t *testing.T) {
 	hub := &controlplanev1beta2.TalosControlPlane{
 		ObjectMeta: metav1.ObjectMeta{Name: "tcp", Namespace: "default"},
-		Spec: controlplanev1beta2.TalosControlPlaneSpec{
-			Version: "v1.35.0",
-			MachineTemplate: controlplanev1beta2.TalosControlPlaneMachineTemplate{
-				ObjectMeta: clusterv1.ObjectMeta{Labels: map[string]string{"only-in-the-spec": "true"}},
-				Spec:       controlplanev1beta2.TalosControlPlaneMachineTemplateSpec{Taints: someTaints()},
-			},
-		},
+		Spec:       controlplanev1beta2.TalosControlPlaneSpec{Version: "v1.35.0"},
+		Status:     controlplanev1beta2.TalosControlPlaneStatus{Versions: []clusterv1.StatusVersion{{Version: "v1.35.0", Replicas: 3}}},
 	}
+	hub.Spec.MachineTemplate.Spec.Taints = taints
 
 	spoke := &TalosControlPlane{}
 	require.NoError(t, spoke.ConvertFrom(hub.DeepCopy()))
+	require.Equal(t, taints, spoke.Spec.MachineTemplate.Spec.Taints)
+	require.NotEmpty(t, spoke.Annotations[utilconversion.DataAnnotation])
+	require.NotContains(t, spoke.Annotations[utilconversion.DataAnnotation], "example.com/dedicated")
 
-	stash := spoke.Annotations[utilconversion.DataAnnotation]
-	require.Contains(t, stash, "example.com/dedicated")
-	require.NotContains(t, stash, "only-in-the-spec")
+	// What the API server does for an apply that leaves the taints out.
+	spoke.Spec.MachineTemplate.Spec.Taints = nil
 
-	restored := roundTrip(t, hub)
-	require.Equal(t, hub.Spec, restored.Spec)
-	require.Empty(t, restored.Annotations)
-}
-
-// A template stashes its taints, the one thing v1beta1 has no place for, and only when it has some.
-func TestTemplateRoundTripPreservesTaints(t *testing.T) {
-	hub := &controlplanev1beta2.TalosControlPlaneTemplate{
-		ObjectMeta: metav1.ObjectMeta{Name: "tcpt", Namespace: "default"},
-		Spec: controlplanev1beta2.TalosControlPlaneTemplateSpec{Template: controlplanev1beta2.TalosControlPlaneTemplateResource{
-			Spec: controlplanev1beta2.TalosControlPlaneTemplateResourceSpec{
-				MachineTemplate: controlplanev1beta2.TalosControlPlaneTemplateMachineTemplate{
-					Spec: controlplanev1beta2.TalosControlPlaneTemplateMachineTemplateSpec{Taints: someTaints()},
-				},
-				ControlPlaneConfig: controlplanev1beta2.ControlPlaneConfig{
-					ControlPlaneConfig: cabptv1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "only-in-the-spec"},
-				},
-			},
-		}},
-	}
-
-	spoke := &TalosControlPlaneTemplate{}
-	require.NoError(t, spoke.ConvertFrom(hub.DeepCopy()))
-
-	stash := spoke.Annotations[utilconversion.DataAnnotation]
-	require.Contains(t, stash, "example.com/dedicated")
-	require.NotContains(t, stash, "only-in-the-spec")
-
-	back := &controlplanev1beta2.TalosControlPlaneTemplate{}
+	back := &controlplanev1beta2.TalosControlPlane{}
 	require.NoError(t, spoke.ConvertTo(back))
-	require.Equal(t, hub.Spec, back.Spec)
-	require.Empty(t, back.Annotations)
+	require.Empty(t, back.Spec.MachineTemplate.Spec.Taints)
+	require.Equal(t, hub.Status.Versions, back.Status.Versions)
+
+	template := &controlplanev1beta2.TalosControlPlaneTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tcpt", Namespace: "default"}}
+	template.Spec.Template.Spec.MachineTemplate.Spec.Taints = taints
+
+	spokeTemplate := &TalosControlPlaneTemplate{}
+	require.NoError(t, spokeTemplate.ConvertFrom(template.DeepCopy()))
+	require.Equal(t, taints, spokeTemplate.Spec.Template.Spec.MachineTemplate.Spec.Taints)
+	require.Empty(t, spokeTemplate.Annotations)
+
+	backTemplate := &controlplanev1beta2.TalosControlPlaneTemplate{}
+	require.NoError(t, spokeTemplate.ConvertTo(backTemplate))
+	require.Equal(t, template, backTemplate)
 }

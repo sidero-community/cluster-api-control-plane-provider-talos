@@ -20,6 +20,14 @@ import (
 // that writes the object back as v1beta1, and all that it carries. A field that is added to the
 // hub alone needs a place there too, in ConvertFrom and in ConvertTo; the round-trip test in this
 // package fails until it gets one.
+//
+// Keep the spec out of that annotation. A field of the spec that someone may set and take away
+// again by server-side apply belongs in both versions, as spec.machineTemplate.spec.taints is: the
+// API server takes a field away by converting the object to every version a field manager has
+// written through and back, and on that way back ConvertTo would restore the field from the
+// annotation of the object as it was before. The taints of a Cluster with a managed topology came
+// back that way while they lived in the hub alone. Cluster API added the taints to its own
+// v1beta1 types for the same reason.
 
 // ConvertTo converts this TalosControlPlane to the Hub version (v1beta2).
 func (src *TalosControlPlane) ConvertTo(dstRaw conversion.Hub) error {
@@ -49,8 +57,6 @@ func (src *TalosControlPlane) ConvertTo(dstRaw conversion.Hub) error {
 	if ok {
 		// v1beta1 reports one version only, the oldest; the breakdown by version lives in the hub.
 		dst.Status.Versions = restored.Status.Versions
-		// v1beta1 has no taints in its machine template.
-		dst.Spec.MachineTemplate.Spec.Taints = restored.Spec.MachineTemplate.Spec.Taints
 	}
 
 	return nil
@@ -64,16 +70,13 @@ func (dst *TalosControlPlane) ConvertFrom(srcRaw conversion.Hub) error {
 	}
 
 	// Every reader of v1beta1 gets the annotation, so only what ConvertTo restores goes into it.
-	stash := &controlplanev1beta2.TalosControlPlane{
+	return utilconversion.MarshalData(&controlplanev1beta2.TalosControlPlane{
 		Status: controlplanev1beta2.TalosControlPlaneStatus{
 			Replicas:      src.Status.Replicas,
 			ReadyReplicas: src.Status.ReadyReplicas,
 			Versions:      src.Status.Versions,
 		},
-	}
-	stash.Spec.MachineTemplate.Spec.Taints = src.Spec.MachineTemplate.Spec.Taints
-
-	return utilconversion.MarshalData(stash, dst)
+	}, dst)
 }
 
 // ConvertTo converts this TalosControlPlaneList to the Hub version (v1beta2).
@@ -88,44 +91,12 @@ func (dst *TalosControlPlaneList) ConvertFrom(srcRaw conversion.Hub) error {
 
 // ConvertTo converts this TalosControlPlaneTemplate to the Hub version (v1beta2).
 func (src *TalosControlPlaneTemplate) ConvertTo(dstRaw conversion.Hub) error {
-	dst := dstRaw.(*controlplanev1beta2.TalosControlPlaneTemplate)
-	if err := Convert_v1beta1_TalosControlPlaneTemplate_To_v1beta2_TalosControlPlaneTemplate(src, dst, nil); err != nil {
-		return err
-	}
-
-	restored := &controlplanev1beta2.TalosControlPlaneTemplate{}
-
-	ok, err := utilconversion.UnmarshalData(src, restored)
-	if err != nil {
-		return err
-	}
-
-	if ok {
-		// v1beta1 has no taints in its machine template.
-		dst.Spec.Template.Spec.MachineTemplate.Spec.Taints = restored.Spec.Template.Spec.MachineTemplate.Spec.Taints
-	}
-
-	return nil
+	return Convert_v1beta1_TalosControlPlaneTemplate_To_v1beta2_TalosControlPlaneTemplate(src, dstRaw.(*controlplanev1beta2.TalosControlPlaneTemplate), nil)
 }
 
 // ConvertFrom converts from the Hub version (v1beta2) to this version.
 func (dst *TalosControlPlaneTemplate) ConvertFrom(srcRaw conversion.Hub) error {
-	src := srcRaw.(*controlplanev1beta2.TalosControlPlaneTemplate)
-	if err := Convert_v1beta2_TalosControlPlaneTemplate_To_v1beta1_TalosControlPlaneTemplate(src, dst, nil); err != nil {
-		return err
-	}
-
-	// Taints are all a template holds that v1beta1 has no place for; a template without them
-	// reads the same in both versions and gets no annotation.
-	taints := src.Spec.Template.Spec.MachineTemplate.Spec.Taints
-	if len(taints) == 0 {
-		return nil
-	}
-
-	stash := &controlplanev1beta2.TalosControlPlaneTemplate{}
-	stash.Spec.Template.Spec.MachineTemplate.Spec.Taints = taints
-
-	return utilconversion.MarshalData(stash, dst)
+	return Convert_v1beta2_TalosControlPlaneTemplate_To_v1beta1_TalosControlPlaneTemplate(srcRaw.(*controlplanev1beta2.TalosControlPlaneTemplate), dst, nil)
 }
 
 // ConvertTo converts this TalosControlPlaneTemplateList to the Hub version (v1beta2).
@@ -143,18 +114,4 @@ func (dst *TalosControlPlaneTemplateList) ConvertFrom(srcRaw conversion.Hub) err
 // from the conversion-data annotation.
 func Convert_v1beta2_TalosControlPlaneStatus_To_v1beta1_TalosControlPlaneStatus(in *controlplanev1beta2.TalosControlPlaneStatus, out *TalosControlPlaneStatus, s apimachineryconversion.Scope) error {
 	return autoConvert_v1beta2_TalosControlPlaneStatus_To_v1beta1_TalosControlPlaneStatus(in, out, s)
-}
-
-// Convert_v1beta2_TalosControlPlaneMachineTemplateSpec_To_v1beta1_TalosControlPlaneMachineTemplateSpec wraps the
-// generated conversion: taints have no place in v1beta1, and TalosControlPlane.ConvertTo restores
-// them from the conversion-data annotation.
-func Convert_v1beta2_TalosControlPlaneMachineTemplateSpec_To_v1beta1_TalosControlPlaneMachineTemplateSpec(in *controlplanev1beta2.TalosControlPlaneMachineTemplateSpec, out *TalosControlPlaneMachineTemplateSpec, s apimachineryconversion.Scope) error {
-	return autoConvert_v1beta2_TalosControlPlaneMachineTemplateSpec_To_v1beta1_TalosControlPlaneMachineTemplateSpec(in, out, s)
-}
-
-// Convert_v1beta2_TalosControlPlaneTemplateMachineTemplateSpec_To_v1beta1_TalosControlPlaneTemplateMachineTemplateSpec
-// wraps the generated conversion: taints have no place in v1beta1, and
-// TalosControlPlaneTemplate.ConvertTo restores them from the conversion-data annotation.
-func Convert_v1beta2_TalosControlPlaneTemplateMachineTemplateSpec_To_v1beta1_TalosControlPlaneTemplateMachineTemplateSpec(in *controlplanev1beta2.TalosControlPlaneTemplateMachineTemplateSpec, out *TalosControlPlaneTemplateMachineTemplateSpec, s apimachineryconversion.Scope) error {
-	return autoConvert_v1beta2_TalosControlPlaneTemplateMachineTemplateSpec_To_v1beta1_TalosControlPlaneTemplateMachineTemplateSpec(in, out, s)
 }
