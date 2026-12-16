@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"sync"
 	"time"
 
 	jsonpatch "github.com/evanphx/json-patch"
@@ -19,6 +20,7 @@ import (
 	"k8s.io/klog/v2"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
@@ -88,10 +90,92 @@ type rolloutHold struct {
 	retryAfter time.Duration
 }
 
+// rolloutHolds remembers the holds the extension asked for, so that it is not asked about a
+// Machine again before the time it named. The control plane is reconciled every few seconds
+// while a machine is not ready, and on every Machine event; without this each of those
+// reconciles would reach an extension that asked to be left alone for minutes.
+//
+// Only holds are remembered. A Machine that is updated in place stops being offered, and a
+// declined Machine is on its way out. The memory does not survive a restart of the controller,
+// which then asks once more.
+type rolloutHolds struct {
+	mu      sync.Mutex
+	entries map[client.ObjectKey]heldRollout
+	// now is the clock; time.Now unless a test sets it.
+	now func() time.Time
+}
+
+// heldRollout is a hold together with what it was given for and how long it stands.
+type heldRollout struct {
+	// generation is the TalosControlPlane generation the extension was asked about.
+	generation int64
+	until      time.Time
+	hold       rolloutHold
+}
+
+func (h *rolloutHolds) clock() time.Time {
+	if h.now != nil {
+		return h.now()
+	}
+
+	return time.Now()
+}
+
+// get returns the hold that still stands for the Machine, if any, with what is left of its
+// time. A hold given for another generation of the TalosControlPlane does not stand: the
+// extension answered for the spec it was shown.
+func (h *rolloutHolds) get(machine *clusterv1.Machine, generation int64) *rolloutHold {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	now := h.clock()
+
+	// Holds that ran out go, whichever Machine they were for: a Machine that was deleted
+	// while on hold is never asked about again.
+	for key, held := range h.entries {
+		if !held.until.After(now) {
+			delete(h.entries, key)
+		}
+	}
+
+	held, ok := h.entries[client.ObjectKeyFromObject(machine)]
+	if !ok || held.generation != generation {
+		return nil
+	}
+
+	hold := held.hold
+	hold.retryAfter = held.until.Sub(now)
+
+	return &hold
+}
+
+// record remembers the hold for the Machine; a nil hold forgets what was remembered.
+func (h *rolloutHolds) record(machine *clusterv1.Machine, generation int64, hold *rolloutHold) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	key := client.ObjectKeyFromObject(machine)
+
+	if hold == nil {
+		delete(h.entries, key)
+
+		return
+	}
+
+	if h.entries == nil {
+		h.entries = map[client.ObjectKey]heldRollout{}
+	}
+
+	h.entries[key] = heldRollout{
+		generation: generation,
+		until:      h.clock().Add(hold.retryAfter),
+		hold:       *hold,
+	}
+}
+
 // rolloutBlockedRecheck is how long a blocked rollout waits before the extension is asked again.
-// It is the time KubeadmControlPlane keeps a CanUpdateMachine answer for. Answers are not kept
-// here, so anything else that reconciles the control plane asks sooner; a change to the
-// TalosControlPlane spec always does.
+// It is the time KubeadmControlPlane keeps a CanUpdateMachine answer for. A change to the
+// TalosControlPlane spec asks at once.
 const rolloutBlockedRecheck = 5 * time.Minute
 
 // requeueForHold makes sure the control plane is reconciled again when the hold ends. Nothing
@@ -275,6 +359,14 @@ func (r *TalosControlPlaneReconciler) offerInPlace(
 	decision := newInPlaceDecision()
 	log := r.Log.WithValues("machine", klog.KObj(candidate))
 
+	// A hold the extension asked for stands until the time it named, or until the
+	// TalosControlPlane changes. The extension is not asked again before.
+	if hold := r.rolloutHolds.get(candidate, tcp.Generation); hold != nil {
+		decision.hold = hold
+
+		return decision, nil
+	}
+
 	plan, err := r.buildInPlacePlan(ctx, tcp, controlPlane, candidate)
 	if err != nil {
 		return decision, err
@@ -305,6 +397,8 @@ func (r *TalosControlPlaneReconciler) offerInPlace(
 		decision.hold = answer.blocked(candidate)
 		log.Info("in-place update extension allows neither an in-place update nor a replacement, rollout is blocked", "message", decision.hold.message)
 	}
+
+	r.rolloutHolds.record(candidate, tcp.Generation, decision.hold)
 
 	return decision, nil
 }

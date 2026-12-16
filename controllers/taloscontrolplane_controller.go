@@ -67,6 +67,9 @@ type TalosControlPlaneReconciler struct {
 	// feature gate is enabled, and in-place updates are skipped when it is.
 	RuntimeClient runtimeclient.Caller
 
+	// rolloutHolds remembers what the in-place update extension asked to wait for, see offerInPlace.
+	rolloutHolds rolloutHolds
+
 	// EtcdCleanupTimeout is how long the pre-terminate hook keeps retrying etcd member removal
 	// before it fails open and releases the hook anyway. Zero means defaultEtcdCleanupTimeout.
 	EtcdCleanupTimeout time.Duration
@@ -1119,6 +1122,15 @@ func (r *TalosControlPlaneReconciler) reconcileMachines(ctx context.Context, clu
 		return r.scaleUpControlPlane(ctx, cluster, tcp, controlPlane)
 	// We are scaling down
 	case numMachines > desiredReplicas:
+		if decision.hold != nil {
+			// The scale down picks its own machine to delete, and may pick the one on hold: that would be the
+			// replacement the extension did not allow, or has not decided about. Like KubeadmControlPlane, no
+			// machine is taken away until the hold is over.
+			logger.Info("not scaling down while the rollout of a machine is on hold", "machine", decision.hold.machine, "reason", decision.hold.reason)
+
+			return ctrl.Result{}, nil
+		}
+
 		res, err = r.scaleDownControlPlane(ctx, tcp, controlPlane, collections.Machines{})
 		if err != nil {
 			if res.RequeueAfter > 0 {

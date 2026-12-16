@@ -162,9 +162,9 @@ func TestOfferInPlace_BlocksWhenOnlyAnUnknownOperationIsAllowed(t *testing.T) {
 	assertNotTriggered(t, f.storedMachine(t))
 }
 
-// The Machine controller, MachineHealthChecks and people read from the annotation whether the
-// update takes the Machine away for a while. An extension that says nothing is taken to mean
-// it does.
+// Cluster API's Machine, MachineSet and MachineDeployment controllers read from the annotation
+// whether the update takes the Machine away for a while. An extension that says nothing is
+// taken to mean it does.
 func TestOfferInPlace_RecordsWhetherTheUpdateAffectsAvailability(t *testing.T) {
 	for name, test := range map[string]struct {
 		answer *bool
@@ -349,4 +349,147 @@ func TestReconcileMachines_LeavesABlockedRolloutAlone(t *testing.T) {
 	assert.Empty(t, f.deletedMachines(t))
 	assertNotTriggered(t, f.get(t, "m1"))
 	assert.Len(t, f.current(t), 2)
+}
+
+// fakeClock is a clock the tests move by hand.
+type fakeClock struct{ at time.Time }
+
+func (c *fakeClock) now() time.Time           { return c.at }
+func (c *fakeClock) advance(by time.Duration) { c.at = c.at.Add(by) }
+
+func (f *inPlaceFixture) offer(t *testing.T) inPlaceDecision {
+	t.Helper()
+
+	decision, err := f.reconciler.offerInPlace(context.Background(), f.tcp, f.controlPlane, f.machine)
+	require.NoError(t, err)
+
+	return decision
+}
+
+// retryAfterSeconds is a time to stay away, not only a time to come back: the control plane is
+// reconciled for many other reasons in between, and none of them may reach the extension.
+func TestOfferInPlace_DoesNotAskAgainBeforeTheTimeTheExtensionNamed(t *testing.T) {
+	f := newInPlaceFixture(t, nil)
+	clock := &fakeClock{at: time.Now()}
+	f.reconciler.rolloutHolds.now = clock.now
+
+	f.caller.respond = func(_ *runtimehooksv1.CanUpdateMachineRequest, resp *runtimehooksv1.CanUpdateMachineResponse) {
+		resp.RetryAfterSeconds = 30
+		resp.Message = "asking the node"
+	}
+
+	first := f.offer(t)
+	require.NotNil(t, first.hold)
+	assert.Equal(t, 30*time.Second, first.hold.retryAfter)
+	require.Equal(t, 1, f.caller.calls)
+
+	clock.advance(10 * time.Second)
+
+	second := f.offer(t)
+	assert.Equal(t, 1, f.caller.calls, "the extension is left alone until the time it named")
+	assert.Empty(t, second.claimed)
+	assert.Empty(t, second.rollout)
+	require.NotNil(t, second.hold)
+	assert.Equal(t, controlplanev1.WaitingForRolloutDecisionReason, second.hold.reason)
+	assert.Equal(t, 20*time.Second, second.hold.retryAfter, "what is left of the wait")
+	assert.Contains(t, second.hold.message, "asking the node")
+
+	clock.advance(20 * time.Second)
+
+	// The time has come, and this time the extension declines the change.
+	f.caller.respond = func(_ *runtimehooksv1.CanUpdateMachineRequest, _ *runtimehooksv1.CanUpdateMachineResponse) {}
+
+	third := f.offer(t)
+	assert.Equal(t, 2, f.caller.calls)
+	assert.Nil(t, third.hold)
+	assert.ElementsMatch(t, []string{"machine-1"}, third.rollout.Names())
+
+	// A decision ends the hold: nothing of it is left to answer the next offer.
+	fourth := f.offer(t)
+	assert.Equal(t, 3, f.caller.calls)
+	assert.Nil(t, fourth.hold)
+}
+
+// A blocked rollout is looked at again after a while, not on every reconcile.
+func TestOfferInPlace_LeavesTheExtensionAloneWhileTheRolloutIsBlocked(t *testing.T) {
+	f := newInPlaceFixture(t, nil)
+	clock := &fakeClock{at: time.Now()}
+	f.reconciler.rolloutHolds.now = clock.now
+
+	f.caller.respond = func(_ *runtimehooksv1.CanUpdateMachineRequest, resp *runtimehooksv1.CanUpdateMachineResponse) {
+		resp.AllowedOperations = &[]runtimehooksv1.MachineUpdateOperation{}
+	}
+
+	require.NotNil(t, f.offer(t).hold)
+
+	clock.advance(rolloutBlockedRecheck - time.Second)
+
+	again := f.offer(t)
+	assert.Equal(t, 1, f.caller.calls)
+	require.NotNil(t, again.hold)
+	assert.Equal(t, controlplanev1.RolloutBlockedReason, again.hold.reason)
+	assert.Equal(t, time.Second, again.hold.retryAfter)
+
+	clock.advance(time.Second)
+
+	f.offer(t)
+	assert.Equal(t, 2, f.caller.calls)
+}
+
+// A change to the TalosControlPlane is a new question: the extension answered for the spec it
+// was shown, and may answer differently for another.
+func TestOfferInPlace_AsksAgainWhenTheControlPlaneSpecChanged(t *testing.T) {
+	f := newInPlaceFixture(t, nil)
+	f.caller.respond = func(_ *runtimehooksv1.CanUpdateMachineRequest, resp *runtimehooksv1.CanUpdateMachineResponse) {
+		resp.RetryAfterSeconds = 300
+	}
+
+	require.NotNil(t, f.offer(t).hold)
+	require.NotNil(t, f.offer(t).hold)
+	require.Equal(t, 1, f.caller.calls)
+
+	f.tcp.Generation++
+
+	require.NotNil(t, f.offer(t).hold)
+	assert.Equal(t, 2, f.caller.calls)
+}
+
+// A hold is about one Machine: another Machine is still offered.
+func TestOfferInPlace_AHoldIsForOneMachine(t *testing.T) {
+	f := newInPlaceFixture(t, nil)
+	f.caller.respond = func(_ *runtimehooksv1.CanUpdateMachineRequest, resp *runtimehooksv1.CanUpdateMachineResponse) {
+		resp.RetryAfterSeconds = 300
+	}
+
+	require.NotNil(t, f.offer(t).hold)
+
+	second := f.addMachine("machine-2", nil)
+
+	decision, err := f.reconciler.offerInPlace(context.Background(), f.tcp, f.controlPlane, second)
+	require.NoError(t, err)
+	require.NotNil(t, decision.hold)
+	assert.Equal(t, "machine-2", decision.hold.machine)
+	assert.Equal(t, 2, f.caller.calls)
+}
+
+// Scaling down picks a machine to delete, and it may pick the one the extension put on hold:
+// that would be the replacement the extension did not allow. KubeadmControlPlane does not
+// scale down either while its rollout is blocked.
+func TestReconcileMachines_DoesNotScaleDownWhileAMachineIsOnHold(t *testing.T) {
+	f := newHoldFixture(t, func(_ *runtimehooksv1.CanUpdateMachineRequest, resp *runtimehooksv1.CanUpdateMachineResponse) {
+		resp.AllowedOperations = &[]runtimehooksv1.MachineUpdateOperation{runtimehooksv1.MachineUpdateOperationUpdateInPlace}
+	})
+	// One machine more than asked for.
+	f.tcp.Spec.Replicas = ptr.To(int32(1))
+
+	res, err := f.r.reconcileMachines(context.Background(), f.cluster, f.tcp, &clusterv1.MachineList{Items: f.current(t)}, nil)
+
+	require.NoError(t, err)
+	assert.Empty(t, f.deletedMachines(t), "no machine is deleted while one is on hold")
+	assert.False(t, conditions.Has(f.tcp, string(controlplanev1.ResizedCondition)), "the scale down does not run at all")
+	assert.Equal(t, rolloutBlockedRecheck, res.RequeueAfter)
+
+	condition := conditions.Get(f.tcp, string(controlplanev1.MachinesSpecUpToDateCondition))
+	require.NotNil(t, condition)
+	assert.Equal(t, controlplanev1.RolloutBlockedReason, condition.Reason)
 }

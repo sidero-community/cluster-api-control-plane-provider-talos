@@ -31,20 +31,22 @@ Cluster API v1.15 lets an in-place update extension say more when it is asked wh
 update a Machine, and the TalosControlPlane now acts on it:
 
 * `retryAfterSeconds`: the extension has not decided yet. The Machine is neither updated in
-  place nor replaced, and the extension is asked again after that time.
+  place nor replaced, and the extension is asked again after that time and not before.
 * `allowedOperations`: the ways the extension lets the Machine be brought up to date. A change
   it could absorb is not made in place when `UpdateInPlace` is left out, and a Machine is not
   replaced when `Replace` is left out. With neither way open the rollout of that Machine is
-  blocked, and the extension is asked again after five minutes, or sooner when the control plane
-  is reconciled for another reason.
+  blocked, and the extension is asked again after five minutes.
 * `affectsAvailability`: whether the update takes the Machine away for a while. The answer,
   true when the extension says nothing, is written to the Machine's
   `in-place-updates.internal.cluster.x-k8s.io/update-in-progress` annotation, where Cluster API
   v1.15 reads it. The control plane itself still updates one machine at a time, whatever the
   answer.
 
-A Machine on hold shows on the TalosControlPlane as `MachinesSpecUpToDate=False` with reason
-`WaitingForRolloutDecision` or `RolloutBlocked` and the extension's message. The bootstrap
+While a Machine is on hold in one of these two ways, the control plane does not scale down
+either, since that could delete the very Machine; scaling up goes on. A change to the
+TalosControlPlane spec ends the hold and asks the extension at once. The Machine shows on the
+TalosControlPlane as `MachinesSpecUpToDate=False` with reason `WaitingForRolloutDecision` or
+`RolloutBlocked` and the extension's message. The bootstrap
 provider's extension sets none of the three fields, so nothing changes with it: its updates are
 made in place when it can absorb the change, and the Machine is replaced when it cannot.
 
