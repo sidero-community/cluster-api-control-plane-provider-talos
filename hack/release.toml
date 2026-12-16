@@ -149,6 +149,9 @@ was short of one already. It is no longer started:
 * while the etcd member of a machine is still a learner. It runs a healthy etcd and does not
   vote.
 
+An update that is held back is looked at again every ten seconds. Nothing tells the provider
+that etcd has promoted a member.
+
 The start of an in-place update is also made safe against being cut short. It is several writes,
 and the last of them marks the `UpdateMachine` hook as pending for Cluster API. A provider that
 was restarted, or met an error, between those writes left a Machine that was marked as updating
@@ -156,6 +159,21 @@ and that Cluster API was not working on, and the control plane waited for it wit
 provider now completes such a start before anything else, reports in `RollingOut` (reason
 `InternalError`) when it cannot, and waits for its own cache to show a start it has made, so that
 a start is never taken for one that was cut short.
+"""
+
+[notes.bc-inplace-removed-fields]
+    title = "In-place updates: fields removed from the machine configuration"
+        description = """\
+An in-place update could not take a field away from the TalosConfig of a machine. The provider
+creates the TalosConfig and later applied the new spec to it server-side, and an apply removes
+only what the applier alone owns. A configuration patch, `imageFactory`, `restrictJoin` or any
+other field that was removed from `spec.controlPlaneConfig.controlplane` was gone from machines
+that were replaced and stayed on machines that were updated in place. Such a machine never
+matched the control plane again: it went on counting as outdated, and was offered for another
+update as soon as one was over.
+
+The provider now writes the spec of the TalosConfig as a patch, which removes what was removed.
+A TalosConfig that kept a field in this way loses it with its next in-place update.
 """
 
 [notes.c-deps]

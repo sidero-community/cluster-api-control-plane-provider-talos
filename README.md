@@ -425,6 +425,8 @@ short of one already:
 - while etcd or the control plane components of another machine are not healthy, or a machine's
   etcd member is still a learner that does not vote.
 
+An update that is held back is looked at again every ten seconds.
+
 An in-place update is started by several writes. Should the provider stop between them, it
 completes them when it is back, before anything else. If it cannot, because the machine's
 TalosConfig is gone or its infrastructure template has changed to one the machine cannot be
