@@ -102,6 +102,25 @@ This provider's versions are compatible with the following versions of Talos:
 | Control Plane Provider Talos v1alpha3 (v0.11)|       |        |       |       |       |       |       |       |       |       |       |       |       |       | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     |
 | Control Plane Provider Talos v1alpha3 (v0.12)|       |        |       |       |       |       |       |       |       |       |       |       |       |       | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     |
 
+### API versions
+
+The provider serves `TalosControlPlane` in three API versions, and `TalosControlPlaneTemplate` in
+the two newer ones:
+
+| API version | Cluster API contract | Notes |
+| ----------- | -------------------- | ----- |
+| `controlplane.cluster.x-k8s.io/v1beta2` | v1beta2 | The version objects are stored in, and the one Cluster API works with. Use it for new manifests. |
+| `controlplane.cluster.x-k8s.io/v1beta1` | v1beta2 | The same `spec` as `v1beta2`; existing manifests keep working unchanged. Its `status` has no `versions`, and does not tell a count of zero `replicas` or `readyReplicas` from a count that was never reported. |
+| `controlplane.cluster.x-k8s.io/v1alpha3` | v1beta1 and older | The upstream shape, converted on the way in and out; fields it does not have are kept in an annotation. |
+
+An upgrade to a release that has `v1beta2` needs no change to existing objects, and defaulting and
+validation apply to every version. When it starts, the provider also looks after its own
+CustomResourceDefinitions: objects that are still stored in an API version that is no longer the
+storage version are rewritten in the current one, and field ownership recorded for an API version
+that is gone is cleaned up. This is what lets a later release stop serving an old API version
+without a manual migration. `--skip-crd-migration-phases=StorageVersionMigration,CleanupManagedFields`
+turns off either step, or both.
+
 ## Building and Installing
 
 This control plane provider can be installed with clusterctl:
@@ -327,7 +346,7 @@ With the example above, a cluster named `talos-topology` produces a concrete `Ta
 named `talos-topology-control-plane`, and control plane machines named
 `talos-topology-control-plane-xxxxx`.
 
-See `config/samples/topology_v1alpha3_clusterclass_with_taloscontrolplanetemplate.yaml` for a ClusterClass / Cluster fragment including workers.
+See `config/samples/topology_v1beta2_clusterclass_with_taloscontrolplanetemplate.yaml` for a ClusterClass / Cluster fragment including workers.
 That sample assumes the referenced infrastructure and worker bootstrap templates already exist.
 
 ### Failure domains
@@ -510,7 +529,7 @@ The retry limits live in `spec.remediation`, with the same meaning as on the `Ku
 | `minHealthyPeriodSeconds` | `3600` | How long a replacement must stay healthy for its own failure to start a new sequence instead of counting as a retry. |
 
 ```yaml
-apiVersion: controlplane.cluster.x-k8s.io/v1beta1
+apiVersion: controlplane.cluster.x-k8s.io/v1beta2
 kind: TalosControlPlane
 spec:
   remediation:

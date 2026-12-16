@@ -54,7 +54,32 @@ The pending `UpdateMachine` hook is now tracked with Cluster API's own helper, w
 importable, instead of the provider's copy of it.
 """
 
-[notes.b-deps]
+[notes.b-api-version]
+    title = "API version v1beta2"
+        description = """\
+TalosControlPlane and TalosControlPlaneTemplate get `controlplane.cluster.x-k8s.io/v1beta2`. It
+is the version the provider stores and works with, and the one its CRDs name as the newest that
+implements the Cluster API v1beta2 contract, so Cluster API moves to it on its own.
+
+`v1beta1` stays served with the fields it was released with, and `v1alpha3` as before; existing
+objects and manifests need no change, and defaulting and validation apply to every version. The
+`spec` is the same in `v1beta1` and `v1beta2`. What is new in the `status` is in `v1beta2` alone:
+`status.versions`, and `replicas` and `readyReplicas` that tell a count of zero from a count that
+was never reported. A client that reads a TalosControlPlane as `v1beta1` and writes it back does
+not lose them.
+
+The provider migrates its own CRDs when it starts: objects stored as `v1beta1` are rewritten as
+`v1beta2`, and managed fields entries of API versions that are no longer served are removed.
+clusterctl stopped doing both with Cluster API v1.13. The manager's ClusterRole gains `update` and
+`patch` on the provider's two CustomResourceDefinitions for it.
+`--skip-crd-migration-phases=StorageVersionMigration,CleanupManagedFields` turns off either step,
+or both.
+
+For Go clients: the kinds' conditions, constants, webhooks and helpers moved from `api/v1beta1`
+to `api/v1beta2`; `api/v1beta1` keeps the types.
+"""
+
+[notes.c-deps]
     title = "Dependencies"
         description = """\
 * `sigs.k8s.io/cluster-api` v1.14.3 → v1.15.0
