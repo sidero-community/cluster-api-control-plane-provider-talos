@@ -133,17 +133,19 @@ func TestEveryServedVersionReadsWhatAnotherWrote(t *testing.T) {
 	require.Equal(t, apiextensionsv1.WebhookConverter, crd.Spec.Conversion.Strategy, "the versions are meant to convert through the provider")
 
 	config := cabptv1.TalosConfigSpec{
-		GenerateType: "controlplane",
-		TalosVersion: "v1.14",
-		ImageFactory: &cabptv1.ImageFactorySpec{Extensions: []string{"siderolabs/nvme-cli"}},
-		RestrictJoin: true,
+		GenerateType:  "controlplane",
+		TalosVersion:  "v1.14",
+		ImageFactory:  &cabptv1.ImageFactorySpec{Extensions: []string{"siderolabs/nvme-cli"}},
+		RestrictJoin:  true,
+		ResetOnDelete: true,
 	}
 	// The same machine configuration as v1beta1 spells it.
 	configV1beta1 := cabptv1beta1.TalosConfigSpec{
-		GenerateType: "controlplane",
-		TalosVersion: "v1.14",
-		ImageFactory: &cabptv1beta1.ImageFactorySpec{Extensions: []string{"siderolabs/nvme-cli"}},
-		RestrictJoin: true,
+		GenerateType:  "controlplane",
+		TalosVersion:  "v1.14",
+		ImageFactory:  &cabptv1beta1.ImageFactorySpec{Extensions: []string{"siderolabs/nvme-cli"}},
+		RestrictJoin:  true,
+		ResetOnDelete: true,
 	}
 
 	t.Run("written as v1beta1", func(t *testing.T) {
@@ -207,6 +209,16 @@ func TestEveryServedVersionReadsWhatAnotherWrote(t *testing.T) {
 		require.Equal(t, infraKind, oldest.Spec.InfrastructureTemplate.Kind)
 		require.True(t, oldest.Status.Initialized)
 		require.Equal(t, int32(3), oldest.Status.Replicas)
+
+		// A client that still speaks v1alpha3 writes the object back. The fields of the machine
+		// configuration that version has no place for come back out of the annotation.
+		oldest.Labels = map[string]string{"written-through": "v1alpha3"}
+		require.NoError(t, c.Update(ctx, oldest))
+
+		require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(written), hub))
+		require.Equal(t, "v1alpha3", hub.Labels["written-through"])
+		require.Equal(t, config, hub.Spec.ControlPlaneConfig.ControlPlaneConfig)
+		require.NotContains(t, hub.Annotations, utilconversion.DataAnnotation)
 	})
 
 	t.Run("written as v1beta2", func(t *testing.T) {

@@ -726,8 +726,8 @@ func (suite *ControllersSuite) TestRollingUpdate() {
 
 		g.Expect(fakeClient.Get(suite.ctx, client.ObjectKey{Name: machine.Spec.Bootstrap.ConfigRef.Name, Namespace: machine.Namespace}, talosconfig)).NotTo(HaveOccurred())
 
-		// The controller writes the bootstrap provider's v1beta2, which is why the README asks
-		// for a bootstrap provider that serves it.
+		// The typed read above follows this file's import. This one names the version: the one
+		// the README asks the bootstrap provider to serve.
 		written := &unstructured.Unstructured{}
 		written.SetAPIVersion("bootstrap.cluster.x-k8s.io/v1beta2")
 		written.SetKind("TalosConfig")

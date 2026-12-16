@@ -278,8 +278,8 @@ func TestMigratorRewritesObjectsStoredInAnOldVersion(t *testing.T) {
 
 	// Written while v1beta1 is the storage version, so all three are in etcd as v1beta1: a control
 	// plane with a status, one that came in as v1alpha3, and a template.
-	config := cabptv1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.14", RestrictJoin: true}
-	configV1beta1 := cabptv1beta1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.14", RestrictJoin: true}
+	config := cabptv1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.14", RestrictJoin: true, ResetOnDelete: true}
+	configV1beta1 := cabptv1beta1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.14", RestrictJoin: true, ResetOnDelete: true}
 	infrastructureRef := clusterv1.ContractVersionedObjectReference{
 		APIGroup: "infrastructure.cluster.x-k8s.io", Kind: "TinkerbellMachineTemplate", Name: "control-plane",
 	}
