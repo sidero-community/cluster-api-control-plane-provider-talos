@@ -76,6 +76,18 @@ const (
 	// one at a time, to align their spec to the desired state.
 	InPlaceUpdateInProgressReason = "InPlaceUpdateInProgress"
 
+	// WaitingForRolloutDecisionReason documents a TalosControlPlane object waiting for the in-place update
+	// extension to decide how an outdated machine can be updated: the extension answered the CanUpdateMachine
+	// hook with retryAfterSeconds. The machine is neither updated in place nor replaced until it has decided.
+	// The value is the one Cluster API uses for the RollingOut condition.
+	WaitingForRolloutDecisionReason = "WaitingForRolloutDecision"
+
+	// RolloutBlockedReason documents a TalosControlPlane object that cannot bring an outdated machine up to date,
+	// because the in-place update extension allows no operation that could: its allowedOperations leave out a
+	// replacement, and the change cannot be made in place or that is left out as well.
+	// The value is the one Cluster API uses for the RollingOut condition.
+	RolloutBlockedReason = "RolloutBlocked"
+
 	// MachinesSpecUpToDateReason documents that the spec of all machines controlled by the TalosControlPlane is up to date.
 	MachinesSpecUpToDateReason = "MachinesSpecUpToDate"
 )

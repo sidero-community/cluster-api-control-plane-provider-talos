@@ -376,9 +376,9 @@ func TestCanUpdateMachine_CoveredDiffIsAccepted(t *testing.T) {
 	plan, err := f.reconciler.buildInPlacePlan(context.Background(), f.tcp, f.controlPlane, f.machine)
 	require.NoError(t, err)
 
-	ok, err := f.reconciler.canUpdateMachine(context.Background(), plan, f.controlPlane)
+	answer, err := f.reconciler.canUpdateMachine(context.Background(), plan, f.controlPlane)
 	require.NoError(t, err)
-	assert.True(t, ok)
+	assert.True(t, answer.canUpdate)
 }
 
 // Anything the extension leaves unpatched must send the machine down the rollout path.
@@ -391,9 +391,9 @@ func TestCanUpdateMachine_UncoveredDiffIsDeclined(t *testing.T) {
 	plan, err := f.reconciler.buildInPlacePlan(context.Background(), f.tcp, f.controlPlane, f.machine)
 	require.NoError(t, err)
 
-	ok, err := f.reconciler.canUpdateMachine(context.Background(), plan, f.controlPlane)
+	answer, err := f.reconciler.canUpdateMachine(context.Background(), plan, f.controlPlane)
 	require.NoError(t, err)
-	assert.False(t, ok)
+	assert.False(t, answer.canUpdate)
 }
 
 func TestCanUpdateMachine_NoExtensionRegistered(t *testing.T) {
@@ -403,9 +403,9 @@ func TestCanUpdateMachine_NoExtensionRegistered(t *testing.T) {
 	plan, err := f.reconciler.buildInPlacePlan(context.Background(), f.tcp, f.controlPlane, f.machine)
 	require.NoError(t, err)
 
-	ok, err := f.reconciler.canUpdateMachine(context.Background(), plan, f.controlPlane)
+	answer, err := f.reconciler.canUpdateMachine(context.Background(), plan, f.controlPlane)
 	require.NoError(t, err)
-	assert.False(t, ok)
+	assert.False(t, answer.canUpdate)
 }
 
 // Cluster API supports exactly one extension per hook; more is an error rather than an
@@ -442,7 +442,7 @@ func TestTriggerInPlaceUpdate_AnnotatesAndMarksHookPending(t *testing.T) {
 	plan, err := f.reconciler.buildInPlacePlan(context.Background(), f.tcp, f.controlPlane, f.machine)
 	require.NoError(t, err)
 
-	require.NoError(t, f.reconciler.triggerInPlaceUpdate(context.Background(), plan))
+	require.NoError(t, f.reconciler.triggerInPlaceUpdate(context.Background(), plan, true))
 
 	var machine clusterv1.Machine
 	require.NoError(t, f.reconciler.Client.Get(context.Background(),

@@ -200,9 +200,9 @@ func TestCanUpdateMachine_ComparesCurrentWithRebuiltInfraMachine(t *testing.T) {
 	plan, err := f.reconciler.buildInPlacePlan(context.Background(), f.tcp, f.controlPlane, f.machine)
 	require.NoError(t, err)
 
-	ok, err := f.reconciler.canUpdateMachine(context.Background(), plan, f.controlPlane)
+	answer, err := f.reconciler.canUpdateMachine(context.Background(), plan, f.controlPlane)
 	require.NoError(t, err)
-	assert.True(t, ok)
+	assert.True(t, answer.canUpdate)
 
 	require.NotNil(t, seen)
 	assert.Contains(t, string(seen.Current.InfrastructureMachine.Raw), "templateInline")
@@ -218,9 +218,9 @@ func TestCanUpdateMachine_DeclinesAnUncoveredInfraMachineChange(t *testing.T) {
 	plan, err := f.reconciler.buildInPlacePlan(context.Background(), f.tcp, f.controlPlane, f.machine)
 	require.NoError(t, err)
 
-	ok, err := f.reconciler.canUpdateMachine(context.Background(), plan, f.controlPlane)
+	answer, err := f.reconciler.canUpdateMachine(context.Background(), plan, f.controlPlane)
 	require.NoError(t, err)
-	assert.False(t, ok)
+	assert.False(t, answer.canUpdate)
 }
 
 // The trigger writes the rebuilt InfraMachine. The superseded template's field must be gone
@@ -231,7 +231,7 @@ func TestTriggerInPlaceUpdate_WritesTheRebuiltInfraMachine(t *testing.T) {
 	plan, err := f.reconciler.buildInPlacePlan(context.Background(), f.tcp, f.controlPlane, f.machine)
 	require.NoError(t, err)
 
-	require.NoError(t, f.reconciler.triggerInPlaceUpdate(context.Background(), plan))
+	require.NoError(t, f.reconciler.triggerInPlaceUpdate(context.Background(), plan, true))
 
 	infra := &unstructured.Unstructured{}
 	infra.SetGroupVersionKind(tinkerbellMachineGVK)

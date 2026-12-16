@@ -9,20 +9,27 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
+	"time"
 
 	jsonpatch "github.com/evanphx/json-patch"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/klog/v2"
+	"k8s.io/utils/ptr"
+	ctrl "sigs.k8s.io/controller-runtime"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
 	"sigs.k8s.io/cluster-api/pkg/features"
+	"sigs.k8s.io/cluster-api/pkg/runtimesdk/hooks"
+	"sigs.k8s.io/cluster-api/util"
 	"sigs.k8s.io/cluster-api/util/collections"
+	"sigs.k8s.io/cluster-api/util/conditions"
 
 	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
 	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
-	"github.com/siderolabs/cluster-api-control-plane-provider-talos/internal/hooks"
 )
 
 // inPlacePlan is everything needed to move one Machine to the desired state in place.
@@ -53,9 +60,9 @@ func (p *inPlacePlan) rebuildsInfraMachine() bool {
 //
 // Every outdated Machine ends up in one of three places: claimed, rollout, or neither.
 // Neither means "wait": the Machine is not touched this reconcile and is offered again on
-// the next one. That is the case while another Machine is mid-update, and while etcd is
-// unhealthy. Both sets empty with outdated Machines present is therefore not a bug but the
-// one-at-a-time rule doing its job.
+// the next one. That is the case while another Machine is mid-update, while etcd is
+// unhealthy, and for the one Machine the extension put on hold. Both sets empty with outdated
+// Machines present is therefore not a bug but the one-at-a-time rule doing its job.
 type inPlaceDecision struct {
 	// claimed are Machines updating in place, either already mid-update or just triggered.
 	// The rollout path must leave them alone.
@@ -63,6 +70,110 @@ type inPlaceDecision struct {
 	// rollout are Machines that have to be replaced: in-place updates are off, nothing the
 	// extension could take is left, or it declined the change for that Machine.
 	rollout collections.Machines
+	// hold is set when the extension was asked about a Machine and the answer is to do
+	// nothing yet. That Machine is in neither set.
+	hold *rolloutHold
+}
+
+// rolloutHold says why an outdated Machine that was offered to the extension is neither updated
+// in place nor replaced.
+type rolloutHold struct {
+	// machine is the name of the Machine that was offered.
+	machine string
+	// reason is WaitingForRolloutDecisionReason or RolloutBlockedReason.
+	reason string
+	// message is written for people; it ends up in the MachinesSpecUpToDate condition.
+	message string
+	// retryAfter is when the extension is asked again.
+	retryAfter time.Duration
+}
+
+// rolloutBlockedRecheck is how long a blocked rollout waits before the extension is asked again.
+// It is the time KubeadmControlPlane keeps a CanUpdateMachine answer for. Answers are not kept
+// here, so anything else that reconciles the control plane asks sooner; a change to the
+// TalosControlPlane spec always does.
+const rolloutBlockedRecheck = 5 * time.Minute
+
+// requeueForHold makes sure the control plane is reconciled again when the hold ends. Nothing
+// else would bring it back: the Machines do not change while the extension makes up its mind.
+func requeueForHold(res ctrl.Result, hold *rolloutHold) ctrl.Result {
+	if hold == nil {
+		return res
+	}
+
+	return util.LowestNonZeroResult(res, ctrl.Result{RequeueAfter: hold.retryAfter})
+}
+
+// markRolloutHold records the hold in the MachinesSpecUpToDate condition.
+func markRolloutHold(tcp *controlplanev1.TalosControlPlane, hold *rolloutHold) {
+	conditions.Set(tcp, metav1.Condition{
+		Type:    string(controlplanev1.MachinesSpecUpToDateCondition),
+		Status:  metav1.ConditionFalse,
+		Reason:  hold.reason,
+		Message: hold.message,
+	})
+}
+
+// canUpdateResult is the extension's answer to the CanUpdateMachine hook for one Machine.
+type canUpdateResult struct {
+	// canUpdate is true when the extension's patches cover the whole change.
+	canUpdate bool
+	// retryAfter above zero means the extension has not decided yet and asks to be called
+	// again after that time. Nothing else in the answer counts then.
+	retryAfter time.Duration
+	// affectsAvailability says whether the update takes the Machine away for a while. An
+	// extension that says nothing is taken to mean it does.
+	affectsAvailability bool
+	// allowedOperations are the ways the extension lets the Machine be brought up to date.
+	// Nil means it has no opinion and both are allowed, an empty list that none is.
+	allowedOperations *[]runtimehooksv1.MachineUpdateOperation
+	// message is what the extension had to say.
+	message string
+}
+
+// allows reports whether the extension lets the Machine be brought up to date this way.
+func (c canUpdateResult) allows(operation runtimehooksv1.MachineUpdateOperation) bool {
+	return c.allowedOperations == nil || slices.Contains(*c.allowedOperations, operation)
+}
+
+// waiting is the hold for a decision the extension has not made yet.
+func (c canUpdateResult) waiting(machine *clusterv1.Machine) *rolloutHold {
+	return &rolloutHold{
+		machine:    machine.Name,
+		reason:     controlplanev1.WaitingForRolloutDecisionReason,
+		message:    withExtensionMessage(fmt.Sprintf("Waiting for the CanUpdateMachine hook to decide how Machine %s can be updated", machine.Name), c.message),
+		retryAfter: c.retryAfter,
+	}
+}
+
+// blocked is the hold for a Machine the extension lets be neither updated in place nor
+// replaced. It is only asked for when a replacement is not allowed.
+func (c canUpdateResult) blocked(machine *clusterv1.Machine) *rolloutHold {
+	var why string
+
+	switch {
+	case !c.allows(runtimehooksv1.MachineUpdateOperationUpdateInPlace):
+		why = "neither replace nor in-place update operations are allowed"
+	case !c.canUpdate:
+		why = "replace operation is not allowed and not all changes can be updated in-place"
+	default:
+		why = "replace operation is not allowed"
+	}
+
+	return &rolloutHold{
+		machine:    machine.Name,
+		reason:     controlplanev1.RolloutBlockedReason,
+		message:    withExtensionMessage(fmt.Sprintf("Rollout of Machine %s is blocked by the CanUpdateMachine hook: %s", machine.Name, why), c.message),
+		retryAfter: rolloutBlockedRecheck,
+	}
+}
+
+func withExtensionMessage(message, fromExtension string) string {
+	if fromExtension == "" {
+		return message
+	}
+
+	return message + ": " + fromExtension
 }
 
 func newInPlaceDecision() inPlaceDecision {
@@ -150,6 +261,11 @@ func (r *TalosControlPlaneReconciler) reconcileInPlaceUpdates(
 // so, triggers the update. A declined Machine is the only thing that goes to the rollout
 // path from here, and only that one Machine: the rest are re-offered once the replacement
 // has settled.
+//
+// From Cluster API v1.15 the extension has two more things to say, and both can leave the
+// Machine on hold, neither updated nor replaced: it may not have decided yet
+// (retryAfterSeconds), and it may rule out an operation (allowedOperations). A replacement it
+// ruled out does not happen, whether or not it can absorb the change.
 func (r *TalosControlPlaneReconciler) offerInPlace(
 	ctx context.Context,
 	tcp *controlplanev1.TalosControlPlane,
@@ -164,23 +280,31 @@ func (r *TalosControlPlaneReconciler) offerInPlace(
 		return decision, err
 	}
 
-	canUpdate, err := r.canUpdateMachine(ctx, plan, controlPlane)
+	answer, err := r.canUpdateMachine(ctx, plan, controlPlane)
 	if err != nil {
 		return decision, err
 	}
 
-	if !canUpdate {
-		log.Info("in-place update not possible for this change, falling back to rollout")
+	switch {
+	case answer.retryAfter > 0:
+		// The extension has not decided yet. Until it has, the Machine is neither updated
+		// nor replaced: a replacement now could be exactly what the extension is about to
+		// rule out.
+		decision.hold = answer.waiting(candidate)
+		log.Info("in-place update extension has not decided yet, waiting", "retryAfter", answer.retryAfter, "message", answer.message)
+	case answer.canUpdate && answer.allows(runtimehooksv1.MachineUpdateOperationUpdateInPlace):
+		if err := r.triggerInPlaceUpdate(ctx, plan, answer.affectsAvailability); err != nil {
+			return decision, err
+		}
+
+		decision.claimed.Insert(candidate)
+	case answer.allows(runtimehooksv1.MachineUpdateOperationReplace):
+		log.Info("in-place update not possible for this change, falling back to rollout", "message", answer.message)
 		decision.rollout.Insert(candidate)
-
-		return decision, nil
+	default:
+		decision.hold = answer.blocked(candidate)
+		log.Info("in-place update extension allows neither an in-place update nor a replacement, rollout is blocked", "message", decision.hold.message)
 	}
-
-	if err := r.triggerInPlaceUpdate(ctx, plan); err != nil {
-		return decision, err
-	}
-
-	decision.claimed.Insert(candidate)
 
 	return decision, nil
 }
@@ -263,22 +387,23 @@ func (r *TalosControlPlaneReconciler) buildInPlacePlan(
 // canUpdateMachine asks the registered extension whether it can absorb the whole change.
 //
 // The extension answers with per-object patches describing what it can handle. Applying
-// those patches to the current objects and comparing against desired is what decides the
-// outcome: anything left over means the extension declined some part of the change and the
-// Machine has to be rolled out instead.
-func (r *TalosControlPlaneReconciler) canUpdateMachine(ctx context.Context, plan *inPlacePlan, controlPlane *ControlPlane) (bool, error) {
+// those patches to the current objects and comparing against desired is what decides
+// canUpdate: anything left over means the extension declined some part of the change. What
+// happens to the Machine then, and whether a covered change is made in place at all, is for
+// offerInPlace to decide from the rest of the answer.
+func (r *TalosControlPlaneReconciler) canUpdateMachine(ctx context.Context, plan *inPlacePlan, controlPlane *ControlPlane) (canUpdateResult, error) {
 	extensions, err := r.RuntimeClient.GetAllExtensions(ctx, runtimehooksv1.CanUpdateMachine, plan.machine)
 	if err != nil {
-		return false, err
+		return canUpdateResult{}, err
 	}
 
 	switch len(extensions) {
 	case 0:
 		// Nothing registered: in-place updates are simply not available.
-		return false, nil
+		return canUpdateResult{}, nil
 	case 1:
 	default:
-		return false, fmt.Errorf("found %d CanUpdateMachine extensions, only one is supported", len(extensions))
+		return canUpdateResult{}, fmt.Errorf("found %d CanUpdateMachine extensions, only one is supported", len(extensions))
 	}
 
 	currentTalosConfig := controlPlane.talosConfigs[plan.machine.Name]
@@ -298,29 +423,43 @@ func (r *TalosControlPlaneReconciler) canUpdateMachine(ctx context.Context, plan
 
 	resp := &runtimehooksv1.CanUpdateMachineResponse{}
 	if err := r.RuntimeClient.CallExtension(ctx, runtimehooksv1.CanUpdateMachine, plan.machine, extensions[0], req, resp); err != nil {
-		return false, err
+		return canUpdateResult{}, err
 	}
 
 	if resp.Status == runtimehooksv1.ResponseStatusFailure {
-		return false, fmt.Errorf("CanUpdateMachine hook failed: %s", resp.Message)
+		return canUpdateResult{}, fmt.Errorf("CanUpdateMachine hook failed: %s", resp.Message)
+	}
+
+	// The decision is still in progress. Patches and allowed operations of such an answer
+	// are not looked at, like KubeadmControlPlane does not.
+	if resp.RetryAfterSeconds > 0 {
+		return canUpdateResult{
+			retryAfter: time.Duration(resp.RetryAfterSeconds) * time.Second,
+			message:    resp.Message,
+		}, nil
 	}
 
 	machineCovered, err := patchReaches(req.Current.Machine, req.Desired.Machine, resp.MachinePatch)
 	if err != nil {
-		return false, err
+		return canUpdateResult{}, err
 	}
 
 	bootstrapCovered, err := patchReachesRaw(req.Current.BootstrapConfig, req.Desired.BootstrapConfig, resp.BootstrapConfigPatch)
 	if err != nil {
-		return false, err
+		return canUpdateResult{}, err
 	}
 
 	infraCovered, err := patchReachesRaw(req.Current.InfrastructureMachine, req.Desired.InfrastructureMachine, resp.InfrastructureMachinePatch)
 	if err != nil {
-		return false, err
+		return canUpdateResult{}, err
 	}
 
-	return machineCovered && bootstrapCovered && infraCovered, nil
+	return canUpdateResult{
+		canUpdate:           machineCovered && bootstrapCovered && infraCovered,
+		affectsAvailability: ptr.Deref(resp.AffectsAvailability, true),
+		allowedOperations:   resp.AllowedOperations,
+		message:             resp.Message,
+	}, nil
 }
 
 // patchReaches reports whether applying patch to current produces desired.

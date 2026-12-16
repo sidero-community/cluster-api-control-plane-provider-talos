@@ -4,10 +4,12 @@
 
 // Package runtimeclient calls Cluster API runtime extensions.
 //
-// Cluster API exports the runtime client *interface* from exp/runtime/client but keeps its
-// implementation in internal/runtime/client, so an out-of-tree provider cannot construct
-// one. This package supplies the small slice that the in-place update flow needs: discovering
-// which extension serves a hook, and calling it.
+// Until v1.15 Cluster API exported only the runtime client's interface and kept the
+// implementation internal, so an out-of-tree provider could not construct one. Since v1.15 it
+// can, from sigs.k8s.io/cluster-api/pkg/runtimesdk/client, but that client wants a registry
+// kept warm by an ExtensionConfig controller running in the same manager. This package stays
+// with the small slice that the in-place update flow needs: discovering which extension serves
+// a hook, straight from the ExtensionConfigs, and calling it.
 package runtimeclient
 
 import (

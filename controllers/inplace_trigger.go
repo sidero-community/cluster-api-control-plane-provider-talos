@@ -6,17 +6,19 @@ package controllers
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/klog/v2"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
+	"sigs.k8s.io/cluster-api/pkg/runtimesdk/hooks"
 
 	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
-	"github.com/siderolabs/cluster-api-control-plane-provider-talos/internal/hooks"
 	"github.com/siderolabs/cluster-api-control-plane-provider-talos/internal/ssa"
 )
 
@@ -27,13 +29,15 @@ import (
 //  1. Stamp UpdateInProgressAnnotation on the Machine. From this point Cluster API is
 //     committed to the in-place path; there is no falling back to a rolling replacement,
 //     which is why every subsequent failure has to surface rather than be swallowed.
+//     From Cluster API v1.15 the annotation's value says whether the update takes the
+//     Machine away for a while (affectsAvailability), which is what the extension answered.
 //  2. Write the desired InfraMachine and TalosConfig, each carrying the same annotation.
 //     The core Machine controller waits for it on all three objects before it will call the
 //     UpdateMachine hook.
 //  3. Mark the UpdateMachine hook pending, which releases the Machine controller to start.
 //
 // The annotations are removed by the core Machine controller once the update completes.
-func (r *TalosControlPlaneReconciler) triggerInPlaceUpdate(ctx context.Context, plan *inPlacePlan) error {
+func (r *TalosControlPlaneReconciler) triggerInPlaceUpdate(ctx context.Context, plan *inPlacePlan, affectsAvailability bool) error {
 	log := r.Log.WithValues("machine", klog.KObj(plan.machine))
 
 	if _, ok := plan.machine.Annotations[clusterv1.UpdateInProgressAnnotation]; !ok {
@@ -43,7 +47,12 @@ func (r *TalosControlPlaneReconciler) triggerInPlaceUpdate(ctx context.Context, 
 			plan.machine.Annotations = map[string]string{}
 		}
 
-		plan.machine.Annotations[clusterv1.UpdateInProgressAnnotation] = ""
+		data, err := json.Marshal(clusterv1.UpdateInProgressAnnotationData{AffectsAvailability: ptr.To(affectsAvailability)})
+		if err != nil {
+			return fmt.Errorf("failed to mark machine %s for in-place update: %w", klog.KObj(plan.machine), err)
+		}
+
+		plan.machine.Annotations[clusterv1.UpdateInProgressAnnotation] = string(data)
 
 		// Deliberately a merge patch rather than server-side apply: the core Machine
 		// controller removes this annotation when the update finishes, and an apply would
@@ -112,7 +121,7 @@ func (r *TalosControlPlaneReconciler) triggerInPlaceUpdate(ctx context.Context, 
 		}
 	}
 
-	if err := hooks.MarkAsPending(ctx, r.Client, plan.machine, runtimehooksv1.UpdateMachine); err != nil {
+	if err := hooks.MarkAsPending(ctx, r.Client, plan.machine, true, runtimehooksv1.UpdateMachine); err != nil {
 		return fmt.Errorf("failed to start in-place update for %s: %w", klog.KObj(plan.machine), err)
 	}
 

@@ -1063,6 +1063,21 @@ func (r *TalosControlPlaneReconciler) reconcileMachines(ctx context.Context, clu
 		return ctrl.Result{}, err
 	}
 
+	if hold := decision.hold; hold != nil {
+		// The extension was asked about a machine and its answer is to do nothing yet: it has not decided, or it
+		// allows neither an in-place update nor a replacement. The machine waits like any other outdated machine
+		// that is neither claimed nor rolled out, and the control plane comes back when the extension is to be
+		// asked again.
+		logger.Info("rollout of an outdated machine is on hold", "machine", hold.machine, "reason", hold.reason, "retryAfter", hold.retryAfter)
+		markRolloutHold(controlPlane.TCP, hold)
+
+		defer func() {
+			if err == nil {
+				res = requeueForHold(res, hold)
+			}
+		}()
+	}
+
 	if len(decision.claimed) > 0 {
 		logger.Info("machines updating in place", "machines", decision.claimed.Names())
 		conditions.Set(controlPlane.TCP, metav1.Condition{
