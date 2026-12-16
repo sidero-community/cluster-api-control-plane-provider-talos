@@ -236,6 +236,11 @@ func TestTalosControlPlaneTemplateWebhookIntegration(t *testing.T) {
 		Spec: controlplanev1.TalosControlPlaneTemplateSpec{
 			Template: controlplanev1.TalosControlPlaneTemplateResource{
 				Spec: controlplanev1.TalosControlPlaneTemplateResourceSpec{
+					// Valid but for the rollout strategy, so that it is the webhook that refuses it
+					// and not the schema.
+					ControlPlaneConfig: controlplanev1.ControlPlaneConfig{
+						ControlPlaneConfig: cabptv1.TalosConfigSpec{GenerateType: "controlplane"},
+					},
 					RolloutStrategy: &controlplanev1.RolloutStrategy{Type: controlplanev1.RolloutStrategyType("Invalid")},
 				},
 			},
