@@ -360,8 +360,17 @@ type TalosControlPlaneInitializationStatus struct {
 	ControlPlaneInitialized *bool `json:"controlPlaneInitialized,omitempty"`
 }
 
+// The cluster.x-k8s.io/<contract> labels tell Cluster API which API versions of the kind implement
+// which version of its contract. They are declared per kind, not for every CRD at once in
+// config/crd: a version they name has to be one the CRD of the kind serves, and the kinds do not
+// serve the same versions.
+
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:path=taloscontrolplanes,shortName=tcp,scope=Namespaced,categories=cluster-api
+// +kubebuilder:metadata:labels="cluster.x-k8s.io/v1alpha3=v1alpha3"
+// +kubebuilder:metadata:labels="cluster.x-k8s.io/v1alpha4=v1alpha3"
+// +kubebuilder:metadata:labels="cluster.x-k8s.io/v1beta1=v1alpha3"
+// +kubebuilder:metadata:labels="cluster.x-k8s.io/v1beta2=v1beta1"
 // +kubebuilder:storageversion
 // +kubebuilder:subresource:status
 // +kubebuilder:subresource:scale:specpath=.spec.replicas,statuspath=.status.replicas,selectorpath=.status.selector
