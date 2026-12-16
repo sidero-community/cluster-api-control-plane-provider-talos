@@ -602,6 +602,14 @@ func (r *TalosControlPlaneReconciler) bootControlPlane(ctx context.Context, clus
 		return ctrl.Result{RequeueAfter: 20 * time.Second}, err
 	}
 
+	// The taints follow at once and not on the next reconcile: a taint that is put on a node only
+	// when the node is initialized has to be on the Machine before there is a node. They are not
+	// part of the create, which would make them the creator's and not taintsFieldManager's. Should
+	// this fail, every later reconcile tries again (reconcileMachineTemplateState).
+	if err := r.reconcileMachineTaints(ctx, tcp, machine); err != nil {
+		return ctrl.Result{RequeueAfter: 20 * time.Second}, err
+	}
+
 	return ctrl.Result{RequeueAfter: 20 * time.Second}, nil
 }
 
@@ -1041,11 +1049,13 @@ func (r *TalosControlPlaneReconciler) reconcileMachineTemplateState(ctx context.
 			changed = true
 		}
 
-		if !changed {
-			continue
+		if changed {
+			if err := patchHelper.Patch(ctx, machine); err != nil {
+				return err
+			}
 		}
 
-		if err := patchHelper.Patch(ctx, machine); err != nil {
+		if err := r.reconcileMachineTaints(ctx, tcp, machine); err != nil {
 			return err
 		}
 	}

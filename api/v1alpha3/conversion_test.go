@@ -279,3 +279,29 @@ func TestControlPlaneStatusConvertToCarriesTheReplicaCounters(t *testing.T) {
 	require.Equal(t, new(int32(3)), hub.Status.Replicas)
 	require.Equal(t, new(int32(2)), hub.Status.ReadyReplicas)
 }
+
+// v1alpha3 has no machine template, so the taints of one come back from the stash.
+func TestTalosControlPlaneRoundTripPreservesTaints(t *testing.T) {
+	t.Parallel()
+
+	hub := &cpv1beta2.TalosControlPlane{
+		ObjectMeta: metav1.ObjectMeta{Name: "cp", Namespace: "default"},
+		Spec: cpv1beta2.TalosControlPlaneSpec{
+			Version: "v1.34.0",
+			MachineTemplate: cpv1beta2.TalosControlPlaneMachineTemplate{
+				Spec: cpv1beta2.TalosControlPlaneMachineTemplateSpec{
+					Taints: []clusterv1.MachineTaint{
+						{Key: "example.com/dedicated", Value: "control-plane", Effect: corev1.TaintEffectNoSchedule, Propagation: clusterv1.MachineTaintPropagationAlways},
+					},
+				},
+			},
+		},
+	}
+
+	spoke := &TalosControlPlane{}
+	require.NoError(t, spoke.ConvertFrom(hub.DeepCopy()))
+
+	restored := &cpv1beta2.TalosControlPlane{}
+	require.NoError(t, spoke.ConvertTo(restored))
+	require.Equal(t, hub.Spec.MachineTemplate.Spec.Taints, restored.Spec.MachineTemplate.Spec.Taints)
+}

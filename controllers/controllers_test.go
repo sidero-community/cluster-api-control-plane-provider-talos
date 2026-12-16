@@ -426,6 +426,9 @@ func (suite *ControllersSuite) TestReconcileCreatesMachineFromMachineTemplateCon
 				NodeVolumeDetachTimeoutSeconds: ptr.To[int32](40),
 				NodeDeletionTimeoutSeconds:     ptr.To[int32](50),
 			},
+			Taints: []clusterv1.MachineTaint{
+				{Key: "example.siderolabs.dev/dedicated", Effect: corev1.TaintEffectNoSchedule, Propagation: clusterv1.MachineTaintPropagationOnInitialization},
+			},
 		},
 	}
 	g.Expect(patchHelper.Patch(suite.ctx, tcp)).To(Succeed())
@@ -452,6 +455,9 @@ func (suite *ControllersSuite) TestReconcileCreatesMachineFromMachineTemplateCon
 	g.Expect(machine.Labels[clusterv1.MachineControlPlaneLabel]).To(Equal(""))
 	g.Expect(machine.Labels[clusterv1.MachineControlPlaneNameLabel]).NotTo(BeEmpty())
 	g.Expect(machine.Spec.ReadinessGates).To(Equal(tcp.Spec.MachineTemplate.Spec.ReadinessGates))
+	// A taint that is only put on a node when the node is initialized has to be on the Machine
+	// before there is a node: it is written with the Machine, not on a later reconcile.
+	g.Expect(machine.Spec.Taints).To(Equal(tcp.Spec.MachineTemplate.Spec.Taints))
 	g.Expect(machine.Spec.Deletion.NodeDrainTimeoutSeconds).To(HaveValue(Equal(int32(30))))
 	g.Expect(machine.Spec.Deletion.NodeVolumeDetachTimeoutSeconds).To(HaveValue(Equal(int32(40))))
 	g.Expect(machine.Spec.Deletion.NodeDeletionTimeoutSeconds).To(HaveValue(Equal(int32(50))))

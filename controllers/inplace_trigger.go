@@ -109,14 +109,7 @@ func (r *TalosControlPlaneReconciler) triggerInPlaceUpdate(ctx context.Context, 
 	}
 
 	if plan.desiredMachine != nil {
-		plan.desiredMachine.TypeMeta = metav1.TypeMeta{
-			APIVersion: clusterv1.GroupVersion.String(),
-			Kind:       "Machine",
-		}
-		plan.desiredMachine.ResourceVersion = ""
-		plan.desiredMachine.ManagedFields = nil
-
-		if err := ssa.Patch(ctx, r.Client, plan.desiredMachine); err != nil {
+		if err := applyDesiredMachine(ctx, r.Client, plan.desiredMachine); err != nil {
 			return fmt.Errorf("failed to write desired Machine for %s: %w", klog.KObj(plan.machine), err)
 		}
 	}
@@ -155,4 +148,21 @@ func (r *TalosControlPlaneReconciler) writeRebuiltInfraMachine(ctx context.Conte
 	}
 
 	return nil
+}
+
+// applyDesiredMachine server-side applies the Machine an in-place update asks for, and copies the
+// server's result back into desired.
+//
+// The taints stay out of it. They are entries with owners of their own (see taintsFieldManager),
+// and a manager that applied them with the rest of the Machine would own every one of them.
+func applyDesiredMachine(ctx context.Context, c client.Client, desired *clusterv1.Machine) error {
+	desired.TypeMeta = metav1.TypeMeta{
+		APIVersion: clusterv1.GroupVersion.String(),
+		Kind:       "Machine",
+	}
+	desired.ResourceVersion = ""
+	desired.ManagedFields = nil
+	desired.Spec.Taints = nil
+
+	return ssa.Patch(ctx, c, desired)
 }

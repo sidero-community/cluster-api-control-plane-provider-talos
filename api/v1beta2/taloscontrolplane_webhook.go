@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -100,7 +101,10 @@ func defaultRolloutStrategy(rolloutStrategy *RolloutStrategy) *RolloutStrategy {
 
 // ValidateCreate implements admission.Validator so a webhook will be registered for the type.
 func (*TalosControlPlane) ValidateCreate(_ context.Context, obj *TalosControlPlane) (admission.Warnings, error) {
-	return nil, obj.toErr(obj.validate())
+	allErrs := obj.validate()
+	allErrs = append(allErrs, validateMachineTaints(obj.Spec.MachineTemplate.Spec.Taints, machineTemplateTaintsPath)...)
+
+	return nil, obj.toErr(allErrs)
 }
 
 // ValidateUpdate implements admission.Validator so a webhook will be registered for the type.
@@ -112,8 +116,17 @@ func (*TalosControlPlane) ValidateUpdate(_ context.Context, oldObj, newObj *Talo
 	)
 	allErrs = append(allErrs, newObj.validate()...)
 
+	// Taints are held to their rules when a write changes them. The rules depend on a feature gate,
+	// and an object admitted with taints has to stay writable when the gate is turned off later:
+	// the controller writes to it, and so does whoever removes the taints.
+	if !equality.Semantic.DeepEqual(oldObj.Spec.MachineTemplate.Spec.Taints, newObj.Spec.MachineTemplate.Spec.Taints) {
+		allErrs = append(allErrs, validateMachineTaints(newObj.Spec.MachineTemplate.Spec.Taints, machineTemplateTaintsPath)...)
+	}
+
 	return nil, newObj.toErr(allErrs)
 }
+
+var machineTemplateTaintsPath = field.NewPath("spec", "machineTemplate", "spec", "taints")
 
 // validateInfrastructureRefImmutable enforces that the infrastructure provider (apiGroup + kind)
 // cannot change after creation; swapping providers mid-rollout would orphan in-flight machines.

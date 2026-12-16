@@ -86,6 +86,28 @@ type TalosControlPlaneMachineTemplateSpec struct {
 	// Deletion contains configuration options for Machine deletion.
 	// +optional
 	Deletion TalosControlPlaneMachineTemplateDeletionSpec `json:"deletion,omitempty,omitzero"`
+
+	// Taints are the node taints that Cluster API will manage on the control plane nodes.
+	// The control plane provider writes them to its Machines, without replacing them, and the
+	// Machine controller of Cluster API puts them on the nodes.
+	//
+	// This list is not necessarily complete: other Kubernetes components may add or remove other
+	// taints from nodes, e.g. the node controller might add the node.kubernetes.io/not-ready taint,
+	// and Talos puts node-role.kubernetes.io/control-plane:NoSchedule on control plane nodes itself
+	// unless the machine configuration allows scheduling on them.
+	// Only those taints defined in this list will be added or removed by core Cluster API controllers.
+	//
+	// There can be at most 64 taints.
+	// A pod would have to tolerate all existing taints to run on the corresponding node.
+	//
+	// NOTE: This list is implemented as a "map" type, meaning that individual elements can be managed by different owners.
+	// +optional
+	// +listType=map
+	// +listMapKey=key
+	// +listMapKey=effect
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=64
+	Taints []clusterv1.MachineTaint `json:"taints,omitempty"`
 }
 
 // TalosControlPlaneMachineTemplateDeletionSpec contains configuration options for Machine deletion.
