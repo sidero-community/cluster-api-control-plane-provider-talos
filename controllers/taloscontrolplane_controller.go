@@ -35,12 +35,12 @@ import (
 	"sigs.k8s.io/cluster-api/controllers/clustercache"
 	"sigs.k8s.io/cluster-api/controllers/external"
 	"sigs.k8s.io/cluster-api/util"
-	"sigs.k8s.io/cluster-api/util/annotations"
 	"sigs.k8s.io/cluster-api/util/certs"
 	"sigs.k8s.io/cluster-api/util/collections"
 	"sigs.k8s.io/cluster-api/util/conditions"
 	"sigs.k8s.io/cluster-api/util/kubeconfig"
 	"sigs.k8s.io/cluster-api/util/patch"
+	"sigs.k8s.io/cluster-api/util/paused"
 	"sigs.k8s.io/cluster-api/util/secret"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -140,9 +140,23 @@ func (r *TalosControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	}
 	logger = logger.WithValues("cluster", cluster.Name)
 
-	if annotations.IsPaused(cluster, tcp) {
-		logger.Info("reconciliation is paused for this object")
-		return ctrl.Result{RequeueAfter: 20 * time.Second}, nil
+	// Say on the object whether it is paused, as the v1beta2 contract asks, and leave it alone
+	// while it is. A change of the answer is written here and reconciled on the event the write
+	// causes, so nothing else is touched in the same pass.
+	if isPaused, requeue, err := paused.EnsurePausedCondition(ctx, r.Client, cluster, tcp); err != nil || isPaused || requeue {
+		if err != nil {
+			logger.Error(err, "failed to record whether the object is paused")
+
+			return ctrl.Result{}, err
+		}
+
+		if isPaused {
+			logger.Info("reconciliation is paused for this object")
+
+			return ctrl.Result{RequeueAfter: 20 * time.Second}, nil
+		}
+
+		return ctrl.Result{}, nil
 	}
 
 	// Wait for the cluster infrastructure to be provisioned before creating machines.
@@ -1252,6 +1266,7 @@ func patchTalosControlPlane(ctx context.Context, patchHelper *patch.Helper, tcp 
 			string(controlplanev1.MachinesBootstrapped),
 			string(controlplanev1.RemediatingCondition),
 			string(controlplanev1.InitializedCondition),
+			clusterv1.PausedCondition,
 		}},
 	)
 

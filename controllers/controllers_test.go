@@ -245,6 +245,7 @@ func (suite *ControllersSuite) TestReconcileClusterNoEndpoints() {
 		},
 	}
 
+	tcp.Status.Conditions = []metav1.Condition{notPaused()}
 	fakeClient := newFakeClient(tcp.DeepCopy(), cluster.DeepCopy(), ca.DeepCopy())
 	r := newReconciler(fakeClient, withCluster(util.ObjectKey(cluster)))
 
@@ -325,6 +326,7 @@ func (suite *ControllersSuite) TestReconcileInfrastructureReadyConditionFalse() 
 	_, err := tcp.ValidateCreate(suite.T().Context(), tcp)
 	g.Expect(err).To(Succeed())
 
+	tcp.Status.Conditions = []metav1.Condition{notPaused()}
 	fakeClient := newFakeClient(tcp.DeepCopy(), cluster.DeepCopy())
 	r := newReconciler(fakeClient, withCluster(util.ObjectKey(cluster)))
 
@@ -384,6 +386,7 @@ func (suite *ControllersSuite) TestReconcileInfrastructureNotProvisioned() {
 	_, err := tcp.ValidateCreate(suite.T().Context(), tcp)
 	g.Expect(err).To(Succeed())
 
+	tcp.Status.Conditions = []metav1.Condition{notPaused()}
 	fakeClient := newFakeClient(tcp.DeepCopy(), cluster.DeepCopy())
 	r := newReconciler(fakeClient, withCluster(util.ObjectKey(cluster)))
 
@@ -1286,6 +1289,7 @@ func (suite *ControllersSuite) setupCluster(fakeClient client.Client, ns string,
 				},
 			},
 		},
+		Status: controlplanev1.TalosControlPlaneStatus{Conditions: []metav1.Condition{notPaused()}},
 	}
 	g.Expect(fakeClient.Create(suite.ctx, tcp)).To(Succeed())
 
@@ -1309,8 +1313,11 @@ func (suite *ControllersSuite) TestReconcileRequeuesAPausedClusterAfterAFixedInt
 
 	r := newReconciler(fakeClient, withCluster(util.ObjectKey(cluster)))
 
-	// The paused check runs before the finalizer is added, so one reconcile is enough.
-	result, err := r.Reconcile(suite.ctx, ctrl.Request{NamespacedName: util.ObjectKey(tcp)})
-	g.Expect(err).NotTo(HaveOccurred())
-	g.Expect(result).To(Equal(ctrl.Result{RequeueAfter: 20 * time.Second}))
+	// The paused check runs before the finalizer is added, so one reconcile is enough, and the
+	// answer is the same on the pass that records the pause as on the ones that find it recorded.
+	for range 2 {
+		result, err := r.Reconcile(suite.ctx, ctrl.Request{NamespacedName: util.ObjectKey(tcp)})
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(result).To(Equal(ctrl.Result{RequeueAfter: 20 * time.Second}))
+	}
 }

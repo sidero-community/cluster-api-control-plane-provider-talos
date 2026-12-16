@@ -99,6 +99,18 @@ func newReconciler(client client.Client, opts ...reconcilerOption) *controllers.
 	}
 }
 
+// notPaused is the condition a control plane carries once it has been reconciled. A control plane
+// that has never been reconciled spends its first pass on recording it and nothing else, and the
+// tests that hand out this condition are about what comes after.
+func notPaused() metav1.Condition {
+	return metav1.Condition{
+		Type:               clusterv1.PausedCondition,
+		Status:             metav1.ConditionFalse,
+		Reason:             clusterv1.NotPausedReason,
+		LastTransitionTime: metav1.Now(),
+	}
+}
+
 func newFakeClient(initObjs ...client.Object) client.Client {
 	objects := make([]client.Object, 0, len(initObjs)+1)
 	objects = append(objects, GenericInfrastructureMachineCRD.DeepCopy())
