@@ -110,7 +110,7 @@ the two newer ones:
 | API version | Cluster API contract | Notes |
 | ----------- | -------------------- | ----- |
 | `controlplane.cluster.x-k8s.io/v1beta2` | v1beta2 | The version objects are stored in, and the one Cluster API works with. Use it for new manifests. |
-| `controlplane.cluster.x-k8s.io/v1beta1` | v1beta2 | The `spec` of `v1beta2` without `machineTemplate.spec.taints`; existing manifests keep working unchanged. Its `status` has no `versions`, and does not tell a count of zero `replicas` or `readyReplicas` from a count that was never reported. |
+| `controlplane.cluster.x-k8s.io/v1beta1` | v1beta2 | The same `spec` as `v1beta2`; existing manifests keep working unchanged. Its `status` has no `versions`, and does not tell a count of zero `replicas` or `readyReplicas` from a count that was never reported. |
 | `controlplane.cluster.x-k8s.io/v1alpha3` | v1beta1 and older | The upstream shape, converted on the way in and out; fields it does not have are kept in an annotation. |
 
 An upgrade to a release that has `v1beta2` needs no change to existing objects, and defaulting and
@@ -120,6 +120,17 @@ storage version are rewritten in the current one, and field ownership recorded f
 that is gone is cleaned up. A later release can stop serving an old API version only once nothing
 is stored in it. `--skip-crd-migration-phases=StorageVersionMigration,CleanupManagedFields` turns
 off either step, or both.
+
+The annotation that carries the fields `v1alpha3` does not have comes at a price for server-side
+apply. A TalosControlPlane that a field manager has written through `v1alpha3` (`kubectl get
+taloscontrolplane <name> -o yaml --show-managed-fields` shows each manager with its `apiVersion`)
+keeps such a field when a server-side apply leaves it out: the API server converts the object to
+`v1alpha3` and back to work out what to take away, and the field returns from the annotation.
+`spec.machineTemplate.metadata`, the `readinessGates`, `deletion` and `taints` of
+`spec.machineTemplate.spec`, `spec.remediation` and `spec.machineNamingStrategy` are such fields.
+A new value for them is applied as written; to take one away from such an object, remove it with
+`kubectl edit` or a patch. Objects that were only ever written through `v1beta1` and `v1beta2` do
+not have this limit: the two have the same `spec`.
 
 ## Building and Installing
 
@@ -279,7 +290,7 @@ The template example below intentionally omits `machineTemplate.spec.infrastruct
 `TalosControlPlaneTemplate.spec.template.spec` is immutable after creation, so create a new template resource when you need to roll out a spec change.
 
 ```yaml
-apiVersion: controlplane.cluster.x-k8s.io/v1alpha3
+apiVersion: controlplane.cluster.x-k8s.io/v1beta2
 kind: TalosControlPlaneTemplate
 metadata:
   name: talos-cp-template
@@ -310,7 +321,7 @@ spec:
     naming:
       template: "{{ .cluster.name }}-control-plane"
     templateRef:
-      apiVersion: controlplane.cluster.x-k8s.io/v1alpha3
+      apiVersion: controlplane.cluster.x-k8s.io/v1beta2
       kind: TalosControlPlaneTemplate
       name: talos-cp-template
     machineInfrastructure:
@@ -368,8 +379,10 @@ way the Kubeadm Control Plane provider does:
 
 - `status.versions` counts the machines by the Kubernetes version their node runs, and by the
   version of their spec until the node reports one; `status.version` is the lowest of them.
-  `status.replicas`, `readyReplicas`, `availableReplicas` and `upToDateReplicas` are left out
-  until they have been counted, so a zero is a count of zero.
+  `status.replicas`, `readyReplicas`, `availableReplicas` and `upToDateReplicas` count the
+  machines that are not being deleted, the last three from the conditions on the Machines. They
+  are left out only until the control plane has been reconciled for the first time, so a zero is
+  a count of zero. A control plane that is being deleted reports the last three as zero.
 - `Paused` says whether the control plane is paused, by `Cluster.spec.paused` or by the
   `cluster.x-k8s.io/paused` annotation on the TalosControlPlane, and a paused control plane is
   not touched.
@@ -387,13 +400,17 @@ Each control plane `Machine` gets the `UpToDate` condition. It is false with the
 machine fails while its spec is outdated, and false with reason `Updating` while the machine is
 on its way to its spec: an in-place update of it is in progress, or its node does not run the
 Kubernetes version of `Machine.spec.version` yet (`Machine.status.version`, which Cluster API
-reads from the node). A machine only counts in `status.upToDateReplicas` once it is there. Cluster
-API waits for that count before it upgrades the workers of a managed topology, so the workers of
-a cluster follow the control plane once every control plane node runs the new version, and not
-when the last Machine object was changed.
+reads from the node). A machine only counts in `status.upToDateReplicas` once it is there.
+
+Cluster API holds the upgrade of the workers of a managed topology for as long as
+`spec.version` is above one of the versions in `status.versions`. Those are the versions the
+nodes run, so the workers of a cluster follow the control plane once every control plane node
+runs the new version, and not when the last Machine object was changed.
 
 The control plane changes one machine at a time. While a machine is being updated in place,
 nothing else is started: no other in-place update, no replacement, and no scaling up or down.
+Nor is an in-place update started while a machine is being deleted. Of the unhealthy machines,
+only the one that is being updated can be remediated meanwhile; the others wait for the update.
 
 ### Node taints
 
@@ -422,12 +439,16 @@ from `ClusterClass.spec.controlPlane.taints` when the Cluster names none. A
 `TalosControlPlaneTemplate` can carry a list of its own at
 `spec.template.spec.machineTemplate.spec.taints`.
 
-The field exists in API version `v1beta2` only. The keys Cluster API refuses on a Machine are
-refused here as well (`node.kubernetes.io/*` except `node.kubernetes.io/out-of-service`,
-`node.cloudprovider.kubernetes.io/*`, `node.cluster.x-k8s.io/uninitialized`,
-`node.cluster.x-k8s.io/outdated-revision` and `node-role.kubernetes.io/master`), and so are
-taints altogether while the `MachineTaintPropagation` feature gate is off; it is on by default,
-for this provider (`--feature-gates`) and for Cluster API.
+The field is there in the API versions `v1beta1` and `v1beta2`, on both kinds, so a ClusterClass
+that still names the `v1beta1` template passes taints on as well. The keys Cluster API refuses on
+a Machine are refused here as well (`node.kubernetes.io/*` except
+`node.kubernetes.io/out-of-service`, `node.cloudprovider.kubernetes.io/*`,
+`node.cluster.x-k8s.io/uninitialized`, `node.cluster.x-k8s.io/outdated-revision` and
+`node-role.kubernetes.io/master`), and so are taints altogether while the
+`MachineTaintPropagation` feature gate is off. The gate is on by default, for this provider
+(`--feature-gates`) and for Cluster API. Keep the two the same: with the gate off in Cluster API
+alone, the provider accepts taints that its Machines are then refused, and it does nothing else
+for the machines of that control plane until the taints are taken out again.
 
 Talos puts `node-role.kubernetes.io/control-plane:NoSchedule` on control plane nodes itself,
 unless the machine configuration sets `cluster.allowSchedulingOnControlPlanes`. That taint needs
