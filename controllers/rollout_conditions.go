@@ -31,7 +31,8 @@ import (
 type rolloutReport struct {
 	// hold is the answer of the in-place update extension that keeps an outdated Machine waiting.
 	hold *rolloutHold
-	// internalError is why the extension could not be asked about a Machine.
+	// internalError is why the extension could not be asked about a Machine, or why the start of
+	// an in-place update that stopped half way could not be completed.
 	internalError string
 	// preflight is why the control plane is not fit to have a Machine added or removed.
 	preflight string

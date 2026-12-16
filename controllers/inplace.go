@@ -295,19 +295,28 @@ func (r *TalosControlPlaneReconciler) reconcileInPlaceUpdates(
 	// Finish a trigger that stopped half way, as KubeadmControlPlane does. Triggering an update is
 	// several writes, the mark on the Machine first and the pending UpdateMachine hook last, and
 	// Cluster API does nothing with a marked Machine until that hook is pending: left alone, the
-	// Machine would stay marked, and waited for, for good. The extension agreed to this update
-	// when it was triggered and is not asked again.
+	// Machine would stay marked, and waited for, for good. The extension is not asked again. It
+	// agreed when the update was triggered; what is written now is what the TalosControlPlane asks
+	// for now, which is what it agreed to unless the spec changed in between. KubeadmControlPlane
+	// completes a trigger the same way.
 	for _, machine := range machinesToCompleteTrigger(controlPlane.Machines).SortedByCreationTimestamp() {
 		r.Log.WithValues("machine", klog.KObj(machine)).Info("completing the trigger of an in-place update")
 
 		plan, err := r.buildInPlacePlan(ctx, tcp, controlPlane, machine)
-		if err != nil {
-			return decision, fmt.Errorf("failed to complete triggering the in-place update of %s: %w", klog.KObj(machine), err)
+		if err == nil {
+			// The Machine is marked already, with what was decided then: affectsAvailability is
+			// not written again.
+			err = r.triggerInPlaceUpdate(ctx, plan, true)
 		}
 
-		// The Machine is marked already, with what was decided then: affectsAvailability is not
-		// written again.
-		if err := r.triggerInPlaceUpdate(ctx, plan, true); err != nil {
+		if err != nil {
+			// The reconcile fails and is retried, and nothing else happens to the machines until
+			// this one is on its way or gone. That can last: the TalosConfig of the Machine may
+			// be missing, or its infrastructure template may have changed since to a kind that
+			// cannot be rebuilt. The RollingOut condition says so meanwhile; deleting the Machine
+			// has it replaced.
+			rolloutReportFrom(ctx).internalError = fmt.Sprintf("Failed to complete triggering the in-place update of Machine %s: %s", machine.Name, err)
+
 			return decision, fmt.Errorf("failed to complete triggering the in-place update of %s: %w", klog.KObj(machine), err)
 		}
 	}
@@ -343,6 +352,20 @@ func (r *TalosControlPlaneReconciler) reconcileInPlaceUpdates(
 		return decision, nil
 	}
 
+	// Nor while the control plane is short of a Machine: one is gone, remediated, replaced or
+	// deleted by hand, and the Machine that takes its place does not exist yet. etcd has a member
+	// fewer then, the health checks below find all that is left of it healthy, and an update
+	// would take one more away: one member of two left up, where there should be three. Like
+	// KubeadmControlPlane, the control plane is brought back to its size first. Nothing is claimed
+	// or handed to the rollout here, so the scale up that follows this in reconcileMachines gets
+	// its turn, and the new Machine brings the control plane back.
+	if replicas := int(tcp.Spec.GetReplicas()); len(controlPlane.Machines) < replicas || remediationInProgress(tcp) {
+		r.Log.Info("deferring in-place updates, the control plane is brought back to its size first",
+			"machines", len(controlPlane.Machines), "replicas", replicas, "remediationInProgress", remediationInProgress(tcp))
+
+		return decision, nil
+	}
+
 	candidate := r.nextInPlaceCandidate(controlPlane, outdated)
 	if candidate == nil {
 		// Nothing left the extension could take: the Machines have no node yet, or their
@@ -356,8 +379,19 @@ func (r *TalosControlPlaneReconciler) reconcileInPlaceUpdates(
 	// Only start an update while etcd is healthy across the whole control plane, for the
 	// same reason: the node is about to become temporarily unavailable. An unhealthy etcd
 	// defers the decision; it must never turn into a rollout, which would make it worse.
-	if _, err := r.etcdHealthcheck(ctx, tcp, machineList(controlPlane.Machines)); err != nil {
+	health, err := r.etcdHealthcheck(ctx, tcp, machineList(controlPlane.Machines))
+	if err != nil {
 		r.Log.WithValues("machine", klog.KObj(candidate)).Info("deferring in-place update, etcd is not healthy", "error", err.Error())
+
+		return decision, nil
+	}
+
+	// Every Machine has to run a member that votes. The member of a Machine that has just joined
+	// is a learner until etcd promotes it: its service is healthy, and it counts for nothing when
+	// another member goes down. Two voting members and a learner are a cluster of two.
+	if health.healthy < health.machines {
+		r.Log.WithValues("machine", klog.KObj(candidate)).Info("deferring in-place update, an etcd member is not a voting member yet",
+			"votingMembers", health.healthy, "machines", health.machines)
 
 		return decision, nil
 	}

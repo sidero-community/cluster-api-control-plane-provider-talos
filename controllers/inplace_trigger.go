@@ -8,14 +8,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/klog/v2"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
+	runtimev1 "sigs.k8s.io/cluster-api/api/runtime/v1beta2"
 	"sigs.k8s.io/cluster-api/pkg/runtimesdk/hooks"
 
 	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
@@ -35,6 +39,8 @@ import (
 //     The core Machine controller waits for it on all three objects before it will call the
 //     UpdateMachine hook.
 //  3. Mark the UpdateMachine hook pending, which releases the Machine controller to start.
+//  4. Wait until the client's cache shows that, so that no later reconcile sees the Machine as
+//     it was between the first and the last write (waitForTriggerInCache).
 //
 // The annotations are removed by the core Machine controller once the update completes.
 func (r *TalosControlPlaneReconciler) triggerInPlaceUpdate(ctx context.Context, plan *inPlacePlan, affectsAvailability bool) error {
@@ -120,7 +126,48 @@ func (r *TalosControlPlaneReconciler) triggerInPlaceUpdate(ctx context.Context, 
 
 	log.Info("triggered in-place update")
 
+	r.waitForTriggerInCache(ctx, plan.machine)
+
 	return nil
+}
+
+// triggerCacheWait is how long the trigger of an in-place update waits for the client's cache to
+// show its last write, and triggerCachePoll how often it looks.
+const (
+	triggerCacheWait = 5 * time.Second
+	triggerCachePoll = 50 * time.Millisecond
+)
+
+// waitForTriggerInCache waits until the client's cache shows the UpdateMachine hook pending on
+// machine, as KubeadmControlPlane waits for its cache after it triggers an update.
+//
+// A Machine that carries the mark of an update and no pending hook is a trigger that stopped half
+// way, and is triggered again (machinesToCompleteTrigger). A cache that lags behind shows every
+// triggered Machine like that for a moment, between the first write of the trigger and the last.
+// A reconcile that saw it would trigger the update a second time, and when Cluster API had
+// finished the update meanwhile, that would start it over: the node would be restarted again. The
+// cache delivers what happened to an object in order, so once it has shown the pending hook it
+// never shows the moment before it again.
+//
+// It gives up after triggerCacheWait and says so; the trigger itself is done either way.
+func (r *TalosControlPlaneReconciler) waitForTriggerInCache(ctx context.Context, machine *clusterv1.Machine) {
+	key := client.ObjectKeyFromObject(machine)
+
+	err := wait.PollUntilContextTimeout(ctx, triggerCachePoll, triggerCacheWait, true, func(ctx context.Context) (bool, error) {
+		cached := &clusterv1.Machine{}
+		if err := r.Get(ctx, key, cached); err != nil {
+			// A Machine that is gone is not triggered again either. Anything else may pass.
+			return apierrors.IsNotFound(err), nil
+		}
+
+		// No mark any more means Cluster API is past the update already.
+		_, marked := cached.Annotations[clusterv1.UpdateInProgressAnnotation]
+
+		return !marked || hooks.IsPending(runtimehooksv1.UpdateMachine, cached), nil
+	})
+	if err != nil {
+		r.Log.Info("the cache does not show the triggered in-place update yet", "machine", klog.KObj(machine), "error", err.Error())
+	}
 }
 
 // writeRebuiltInfraMachine writes an InfraMachine rebuilt from a rotated infrastructure
@@ -163,6 +210,14 @@ func applyDesiredMachine(ctx context.Context, c client.Client, desired *clusterv
 	desired.ResourceVersion = ""
 	desired.ManagedFields = nil
 	desired.Spec.Taints = nil
+
+	// Nor do the mark of an update in progress and the pending hooks belong to what a Machine
+	// should be. They are written by patches (triggerInPlaceUpdate, hooks.MarkAsPending) and taken
+	// away by Cluster API. The desired Machine is a copy of the Machine as it was read, and when a
+	// trigger is completed that Machine carries the mark already: applied, the mark would become
+	// this field manager's, to be put back by its next apply.
+	delete(desired.Annotations, clusterv1.UpdateInProgressAnnotation)
+	delete(desired.Annotations, runtimev1.PendingHooksAnnotation)
 
 	return ssa.Patch(ctx, c, desired)
 }
