@@ -127,8 +127,9 @@ the same name: `v1beta2` from `bootstrap.cluster.x-k8s.io/v1beta2`, `v1beta1` fr
 `v1alpha3` from `v1alpha3`. The provider also reads and writes the TalosConfigs of its machines as
 `bootstrap.cluster.x-k8s.io/v1beta2`. It therefore needs a bootstrap provider that serves that API
 version: upgrade the bootstrap provider first, or both together. Next to a bootstrap provider
-that does not serve it, the control plane provider cannot read or create a TalosConfig, and no
-TalosControlPlane is reconciled until the bootstrap provider is upgraded.
+that does not serve it, the control plane provider cannot read or create a TalosConfig: it stops
+updating the status of its TalosControlPlanes, and neither adds, replaces nor updates a machine,
+until the bootstrap provider is upgraded.
 
 The annotation that carries the fields `v1alpha3` does not have comes at a price for server-side
 apply. A TalosControlPlane that a field manager has written through `v1alpha3` (`kubectl get
@@ -267,7 +268,7 @@ When you provide `data` this way, the bootstrap provider uses the supplied Talos
 
 It also accepts `restrictJoin` (bootstrap provider v0.11 or later), which ties joining Kubernetes to a living Cluster API Machine: each control plane machine's kubelet registers its Node with the Machine's UID as a label, and an admission policy the bootstrap provider keeps in the workload cluster only admits living Machines. Control plane machines keep the cluster-wide bootstrap token, which they define. Without it, a cluster whose workers set `restrictJoin` admits control plane machines by the name of their existing Node, and the policy only warns while a new control plane machine joins. See "Restricting which machines can join" in the bootstrap provider's README.
 
-`resetOnDelete` is part of the bootstrap provider's spec as well, and so the field is accepted here, but the bootstrap provider acts on it for worker machines only: on a control plane it does nothing.
+`resetOnDelete` is part of the bootstrap provider's spec as well, and so the field is accepted here. The bootstrap provider resets worker machines only, so a control plane machine is deleted as it would be without the field. Setting or clearing it is still a `controlPlaneConfig` change, and rolls the control plane like any other.
 
 An example of a more complex config:
 

@@ -63,9 +63,9 @@ implements the Cluster API v1beta2 contract, so Cluster API moves to it on its o
 
 `v1beta1` stays served, and `v1alpha3` as before; existing objects and manifests need no change,
 and defaulting and validation apply to every version. The `spec` is the same in `v1beta1` and
-`v1beta2`: `v1beta1` keeps the fields it was released with, and the one field this release adds,
-`spec.machineTemplate.spec.taints`, is added to both. What is new in the `status` is in `v1beta2`
-alone: `status.versions`, and `replicas` and `readyReplicas` that tell a count of zero from a
+`v1beta2`: `v1beta1` keeps the fields it was released with, and the two fields this release
+adds, `spec.machineTemplate.spec.taints` and the `resetOnDelete` of the machine configuration, are
+added to both. What is new in the `status` is in `v1beta2` alone: `status.versions`, and `replicas` and `readyReplicas` that tell a count of zero from a
 count that was never reported. A client that reads a TalosControlPlane as `v1beta1` and writes it
 back does not lose them.
 
@@ -82,10 +82,13 @@ The machine configuration in `spec.controlPlaneConfig.controlplane` is the boots
 provider's version of the same name. The two newer ones have the same fields. The provider also
 reads and writes the TalosConfigs of its machines in that version now, so **it needs a bootstrap
 provider that serves `bootstrap.cluster.x-k8s.io/v1beta2`**. Upgrade the bootstrap provider
-first, or both together: next to an older bootstrap provider no TalosControlPlane is reconciled.
+first, or both together. Next to a bootstrap provider that does not serve it, the status of a
+TalosControlPlane is no longer updated and no machine is added, replaced or updated.
 
 `controlPlaneConfig.controlplane` gains `resetOnDelete` with the newer bootstrap provider types.
-The bootstrap provider acts on it for worker machines only; on a control plane it does nothing.
+The bootstrap provider resets worker machines only, so the field changes nothing about how a
+control plane machine is deleted. Setting or clearing it is still a change to the machine
+configuration, and rolls the control plane like any other.
 
 For Go clients: the kinds' conditions, constants, webhooks and helpers moved from `api/v1beta1`
 to `api/v1beta2`; `api/v1beta1` keeps the types. `api/v1beta2` embeds the `TalosConfigSpec` of
@@ -196,6 +199,5 @@ A TalosConfig that kept a field in this way loses it with its next in-place upda
 * `k8s.io/*` v0.37.2 → v0.37.3
 
 The bootstrap provider (`github.com/sidero-community/cluster-api-bootstrap-provider-talos`) moves
-from v0.11.1 to its `main` at 4ea5545, the first to have `api/v1beta2`; only its API types are
-used.
+from v0.11.1 to its `main` at 4ea5545, which has `api/v1beta2`; only its API packages are used.
 """
