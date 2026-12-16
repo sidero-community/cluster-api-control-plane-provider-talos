@@ -62,11 +62,10 @@ is the version the provider stores and works with, and the one its CRDs name as 
 implements the Cluster API v1beta2 contract, so Cluster API moves to it on its own.
 
 `v1beta1` stays served with the fields it was released with, and `v1alpha3` as before; existing
-objects and manifests need no change, and defaulting and validation apply to every version. The
-`spec` is the same in `v1beta1` and `v1beta2`. What is new in the `status` is in `v1beta2` alone:
-`status.versions`, and `replicas` and `readyReplicas` that tell a count of zero from a count that
-was never reported. A client that reads a TalosControlPlane as `v1beta1` and writes it back does
-not lose them.
+objects and manifests need no change, and defaulting and validation apply to every version. What
+is new is in `v1beta2` alone: `spec.machineTemplate.spec.taints`, `status.versions`, and
+`replicas` and `readyReplicas` that tell a count of zero from a count that was never reported. A
+client that reads a TalosControlPlane as `v1beta1` and writes it back does not lose them.
 
 The provider migrates its own CRDs when it starts: objects stored as `v1beta1` are rewritten as
 `v1beta2`, and managed fields entries of API versions that are no longer served are removed.
@@ -77,6 +76,56 @@ or both.
 
 For Go clients: the kinds' conditions, constants, webhooks and helpers moved from `api/v1beta1`
 to `api/v1beta2`; `api/v1beta1` keeps the types.
+"""
+
+[notes.ba-contract]
+    title = "Cluster API v1beta2 control plane contract"
+        description = """\
+The TalosControlPlane reports and accepts the parts of the v1beta2 control plane contract it did
+not have:
+
+* `status.versions` counts the machines by the Kubernetes version their node runs, and by the
+  version of their spec until the node reports one. The replica counters are left out until they
+  have been counted.
+* The `Paused` condition says whether the control plane is paused, by the Cluster or by the
+  `cluster.x-k8s.io/paused` annotation.
+* The `RollingOut`, `ScalingUp` and `ScalingDown` conditions say what the control plane is doing
+  to its machines and what it is waiting for: a preflight check, the answer of an in-place update
+  extension, a machine that has been in deletion for more than 15 minutes.
+* `spec.machineTemplate.spec.taints`, on TalosControlPlane and TalosControlPlaneTemplate, lists
+  node taints. The provider writes them to its Machines, where Cluster API takes them to the
+  nodes, and changes to the list reach existing machines without a rollout. Taints someone else
+  put on a Machine are left alone. `Cluster.spec.topology.controlPlane.taints` and
+  `ClusterClass.spec.controlPlane.taints` arrive here; until now Cluster API had nowhere to
+  write them for a Talos control plane.
+
+A control plane Machine's `UpToDate` condition now stays false, with reason `Updating`, until the
+machine has arrived at its spec: while it is updated in place, and while its node runs another
+Kubernetes version than `Machine.spec.version`. Until this release it turned true as soon as the
+Machine object matched the TalosControlPlane. `status.upToDateReplicas` follows, and with it
+Cluster API: the workers of a managed topology are upgraded once every control plane node runs
+the new version.
+
+What to expect after the upgrade: a control plane whose nodes do not run the Kubernetes version
+of their Machines, because Kubernetes was upgraded on the nodes without changing
+`TalosControlPlane.spec.version`, shows those machines as `UpToDate=False` and itself as
+`RollingOut=True`, and Cluster API holds worker upgrades of its topology until
+`spec.version` says what the nodes run.
+"""
+
+[notes.bb-inplace-one-at-a-time]
+    title = "In-place updates: one machine at a time"
+        description = """\
+A control plane could update two machines in place at once. A machine that was still being
+updated was only waited for while its spec was outdated, and an in-place update brings the spec
+up to date at its start: from then on the next outdated machine was offered to the extension, and
+scaling went ahead as well, while the first machine was still rebooting. The bootstrap provider's
+extension drains and reboots the node, so two control plane nodes could be away together.
+
+The control plane now waits for a machine that is being updated in place, whatever its spec says,
+before it updates, replaces, adds or removes a machine. It reports
+`MachinesSpecUpToDate=False` with reason `InPlaceUpdateInProgress` meanwhile. Remediation of an
+unhealthy machine is not held back by it.
 """
 
 [notes.c-deps]

@@ -110,7 +110,7 @@ the two newer ones:
 | API version | Cluster API contract | Notes |
 | ----------- | -------------------- | ----- |
 | `controlplane.cluster.x-k8s.io/v1beta2` | v1beta2 | The version objects are stored in, and the one Cluster API works with. Use it for new manifests. |
-| `controlplane.cluster.x-k8s.io/v1beta1` | v1beta2 | The same `spec` as `v1beta2`; existing manifests keep working unchanged. Its `status` has no `versions`, and does not tell a count of zero `replicas` or `readyReplicas` from a count that was never reported. |
+| `controlplane.cluster.x-k8s.io/v1beta1` | v1beta2 | The `spec` of `v1beta2` without `machineTemplate.spec.taints`; existing manifests keep working unchanged. Its `status` has no `versions`, and does not tell a count of zero `replicas` or `readyReplicas` from a count that was never reported. |
 | `controlplane.cluster.x-k8s.io/v1alpha3` | v1beta1 and older | The upstream shape, converted on the way in and out; fields it does not have are kept in an annotation. |
 
 An upgrade to a release that has `v1beta2` needs no change to existing objects, and defaulting and
@@ -360,6 +360,79 @@ the most, so a rolling update does not drain a domain. Every machine creation lo
 picked and the domains that were eligible, and says so when the cluster reports no failure domains
 or fewer than the desired replicas, since a control plane that cannot be spread is a property of
 the infrastructure provider rather than of this controller.
+
+### Status and conditions
+
+A `TalosControlPlane` reports what the Cluster API v1beta2 control plane contract asks for, the
+way the Kubeadm Control Plane provider does:
+
+- `status.versions` counts the machines by the Kubernetes version their node runs, and by the
+  version of their spec until the node reports one; `status.version` is the lowest of them.
+  `status.replicas`, `readyReplicas`, `availableReplicas` and `upToDateReplicas` are left out
+  until they have been counted, so a zero is a count of zero.
+- `Paused` says whether the control plane is paused, by `Cluster.spec.paused` or by the
+  `cluster.x-k8s.io/paused` annotation on the TalosControlPlane, and a paused control plane is
+  not touched.
+- `RollingOut` is true while a machine is not up to date. Its message counts those machines and
+  gives the reasons they give, a change of version first, and before them what the rollout is
+  waiting for: a failed preflight check, or an in-place update extension that has not decided
+  (`WaitingForRolloutDecision`), allows neither an in-place update nor a replacement
+  (`RolloutBlocked`) or could not be asked (`InternalError`).
+- `ScalingUp` and `ScalingDown` are true while there are fewer or more machines than
+  `spec.replicas`, a machine in deletion counted as there. The message says from how many to how
+  many, what holds it up, and which machines have been in deletion for more than 15 minutes. Both
+  are `Unknown` while `spec.replicas` is not set.
+
+Each control plane `Machine` gets the `UpToDate` condition. It is false with the checks the
+machine fails while its spec is outdated, and false with reason `Updating` while the machine is
+on its way to its spec: an in-place update of it is in progress, or its node does not run the
+Kubernetes version of `Machine.spec.version` yet (`Machine.status.version`, which Cluster API
+reads from the node). A machine only counts in `status.upToDateReplicas` once it is there. Cluster
+API waits for that count before it upgrades the workers of a managed topology, so the workers of
+a cluster follow the control plane once every control plane node runs the new version, and not
+when the last Machine object was changed.
+
+The control plane changes one machine at a time. While a machine is being updated in place,
+nothing else is started: no other in-place update, no replacement, and no scaling up or down.
+
+### Node taints
+
+`spec.machineTemplate.spec.taints` lists taints for the control plane nodes, in the form Cluster
+API uses for `Machine.spec.taints`:
+
+```yaml
+spec:
+  machineTemplate:
+    spec:
+      taints:
+      - key: example.com/dedicated
+        value: control-plane
+        effect: NoSchedule
+        propagation: Always
+```
+
+The provider writes them to its Machines, and the Machine controller of Cluster API puts them on
+the nodes: a taint with `propagation: Always` is kept on the node and taken off it when it leaves
+the list, one with `OnInitialization` is put on the node once, when the node is initialized. A
+change to the list reaches the existing machines without replacing or rebooting them. Taints that
+someone else put on a Machine stay: the provider adds and removes only its own.
+
+In a managed topology the list is filled from `Cluster.spec.topology.controlPlane.taints`, or
+from `ClusterClass.spec.controlPlane.taints` when the Cluster names none. A
+`TalosControlPlaneTemplate` can carry a list of its own at
+`spec.template.spec.machineTemplate.spec.taints`.
+
+The field exists in API version `v1beta2` only. The keys Cluster API refuses on a Machine are
+refused here as well (`node.kubernetes.io/*` except `node.kubernetes.io/out-of-service`,
+`node.cloudprovider.kubernetes.io/*`, `node.cluster.x-k8s.io/uninitialized`,
+`node.cluster.x-k8s.io/outdated-revision` and `node-role.kubernetes.io/master`), and so are
+taints altogether while the `MachineTaintPropagation` feature gate is off; it is on by default,
+for this provider (`--feature-gates`) and for Cluster API.
+
+Talos puts `node-role.kubernetes.io/control-plane:NoSchedule` on control plane nodes itself,
+unless the machine configuration sets `cluster.allowSchedulingOnControlPlanes`. That taint needs
+no entry here, and an entry for it with `propagation: Always` would work against a machine
+configuration that allows scheduling.
 
 ### Bootstrapping the first machine
 
