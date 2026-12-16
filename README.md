@@ -127,10 +127,11 @@ taloscontrolplane <name> -o yaml --show-managed-fields` shows each manager with 
 keeps such a field when a server-side apply leaves it out: the API server converts the object to
 `v1alpha3` and back to work out what to take away, and the field returns from the annotation.
 `spec.machineTemplate.metadata`, the `readinessGates`, `deletion` and `taints` of
-`spec.machineTemplate.spec`, `spec.remediation` and `spec.machineNamingStrategy` are such fields.
-A new value for them is applied as written; to take one away from such an object, remove it with
-`kubectl edit` or a patch. Objects that were only ever written through `v1beta1` and `v1beta2` do
-not have this limit: the two have the same `spec`.
+`spec.machineTemplate.spec`, `spec.remediation`, `spec.machineNamingStrategy`, and the
+`imageFactory` and `restrictJoin` of the machine configuration are such fields. A new value for
+them is applied as written; to take one away from such an object, remove it with `kubectl edit`
+or a patch. Objects that were only ever written through `v1beta1` and `v1beta2` do not have this
+limit: the two have the same `spec`.
 
 ## Building and Installing
 
