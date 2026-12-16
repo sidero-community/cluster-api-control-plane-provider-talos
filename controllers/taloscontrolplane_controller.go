@@ -605,7 +605,7 @@ func (r *TalosControlPlaneReconciler) bootControlPlane(ctx context.Context, clus
 	// The taints follow at once and not on the next reconcile: a taint that is put on a node only
 	// when the node is initialized has to be on the Machine before there is a node. They are not
 	// part of the create, which would make them the creator's and not taintsFieldManager's. Should
-	// this fail, every later reconcile tries again (reconcileMachineTemplateState).
+	// this fail, every later reconcile tries again (reconcileMachinesTaints).
 	if err := r.reconcileMachineTaints(ctx, tcp, machine); err != nil {
 		return ctrl.Result{RequeueAfter: 20 * time.Second}, err
 	}
@@ -1054,13 +1054,28 @@ func (r *TalosControlPlaneReconciler) reconcileMachineTemplateState(ctx context.
 				return err
 			}
 		}
-
-		if err := r.reconcileMachineTaints(ctx, tcp, machine); err != nil {
-			return err
-		}
 	}
 
 	return nil
+}
+
+// reconcileMachinesTaints puts the taints of the machine template on every Machine that is not
+// being deleted, and goes on to the next Machine when one fails.
+func (r *TalosControlPlaneReconciler) reconcileMachinesTaints(ctx context.Context, tcp *controlplanev1.TalosControlPlane, machines *clusterv1.MachineList) error {
+	var errs []error
+
+	for i := range machines.Items {
+		machine := &machines.Items[i]
+		if !machine.DeletionTimestamp.IsZero() {
+			continue
+		}
+
+		if err := r.reconcileMachineTaints(ctx, tcp, machine); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	return kerrors.NewAggregate(errs)
 }
 
 // reconcileMachines updates, rolls out and scales the control plane Machines. etcdStatuses is what the etcd health
@@ -1082,6 +1097,19 @@ func (r *TalosControlPlaneReconciler) reconcileMachines(ctx context.Context, clu
 
 	if err := r.reconcileMachineTemplateState(ctx, cluster, tcp, machines); err != nil {
 		return ctrl.Result{}, err
+	}
+
+	// The taints hold nothing up. A Machine may be refused its taints for good, as every Machine is
+	// while Cluster API runs with the MachineTaintPropagation feature gate off and this provider
+	// with it on, and a control plane that stopped here could not bootstrap its first machine or
+	// replace one it has just remediated. The failure is returned once the rest has had its turn,
+	// so the reconcile is retried, and it is recorded on the TalosControlPlane.
+	if taintsErr := r.reconcileMachinesTaints(ctx, tcp, machines); taintsErr != nil {
+		r.recordEvent(tcp, corev1.EventTypeWarning, "MachineTaintsNotApplied", "ReconcileTaints", taintsErr.Error())
+
+		defer func() {
+			err = kerrors.NewAggregate([]error{err, taintsErr})
+		}()
 	}
 
 	// The first machine is bootstrapped as soon as it can be reached, before anything else is

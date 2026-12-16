@@ -6,14 +6,18 @@ package controllers
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -340,8 +344,8 @@ func TestMachineTaintsAreNotWrittenToAMachineThatIsGone(t *testing.T) {
 	require.True(t, client.IgnoreNotFound(c.Get(ctx, client.ObjectKeyFromObject(machine), gone)) == nil && gone.Name == "")
 }
 
-// The machine template is synced to every Machine that is not being deleted, taints included.
-func TestMachineTemplateStateCarriesTheTaints(t *testing.T) {
+// The machine template is synced to every Machine that is not being deleted, and the taints follow.
+func TestEveryMachineGetsTheTaints(t *testing.T) {
 	c, _ := machineAPI(t)
 	r := &TalosControlPlaneReconciler{Client: c}
 	ctx := t.Context()
@@ -354,6 +358,7 @@ func TestMachineTemplateStateCarriesTheTaints(t *testing.T) {
 	machines := &clusterv1.MachineList{Items: []clusterv1.Machine{*first, *second}}
 
 	require.NoError(t, r.reconcileMachineTemplateState(ctx, cluster, tcp, machines))
+	require.NoError(t, r.reconcileMachinesTaints(ctx, tcp, machines))
 
 	for _, machine := range []*clusterv1.Machine{first, second} {
 		require.Equal(t, map[string]string{"example.com/dedicated:NoSchedule": "control-plane"}, taintsOf(t, c, machine))
@@ -362,4 +367,69 @@ func TestMachineTemplateStateCarriesTheTaints(t *testing.T) {
 
 	// What the sync wrote is what the rest of the reconcile sees.
 	require.Len(t, machines.Items[0].Spec.Taints, 1)
+}
+
+// refuseTaints makes c refuse every apply of the taints field manager, the way the API server
+// does for a Machine with taints while Cluster API runs with the MachineTaintPropagation feature
+// gate off. only narrows it to the Machines named; none named means all of them.
+func refuseTaints(c client.WithWatch, only ...string) client.WithWatch {
+	return interceptor.NewClient(c, interceptor.Funcs{
+		Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+			options := &client.ApplyOptions{}
+			options.ApplyOptions(opts)
+
+			u, _ := obj.(interface{ GetName() string })
+
+			if options.FieldManager == taintsFieldManager && (len(only) == 0 || (u != nil && slices.Contains(only, u.GetName()))) {
+				return apierrors.NewForbidden(clusterv1.GroupVersion.WithResource("machines").GroupResource(), "",
+					errors.New("spec.taints: Forbidden: taints are not allowed to be set when the feature gate MachineTaintPropagation is disabled"))
+			}
+
+			return c.Apply(ctx, obj, opts...)
+		},
+	})
+}
+
+// A Machine that is refused its taints does not keep the others from getting theirs, and the
+// failure is told.
+func TestAMachineThatIsRefusedItsTaintsDoesNotKeepTheOthersFromTheirs(t *testing.T) {
+	direct, _ := machineAPI(t)
+	c := refuseTaints(direct, "machine-1")
+	r := &TalosControlPlaneReconciler{Client: c}
+	ctx := t.Context()
+
+	first := newStoredMachine(t, c, "machine-1")
+	second := newStoredMachine(t, c, "machine-2")
+
+	tcp := controlPlaneWithTaints(machineTaint("example.com/dedicated", "control-plane"))
+	machines := &clusterv1.MachineList{Items: []clusterv1.Machine{*first, *second}}
+
+	err := r.reconcileMachinesTaints(ctx, tcp, machines)
+
+	require.ErrorContains(t, err, "failed to apply the taints to default/machine-1")
+	require.NotContains(t, err.Error(), "machine-2")
+	require.Empty(t, taintsOf(t, c, first))
+	require.Equal(t, map[string]string{"example.com/dedicated:NoSchedule": "control-plane"}, taintsOf(t, c, second))
+}
+
+// Taints that every Machine is refused hold nothing else up. A control plane that stopped at them
+// could not replace a machine it had just remediated, or bootstrap its first one: here it still
+// starts the in-place update that is due. The reconcile fails all the same, so it is retried and
+// the failure is seen, and an event says why.
+func TestReconcileMachines_GoesOnWhenTheMachinesAreRefusedTheirTaints(t *testing.T) {
+	f := newHoldFixture(t, claimVersionOnly(t))
+	f.tcp.Spec.MachineTemplate.Spec.Taints = []clusterv1.MachineTaint{machineTaint("example.com/dedicated", "control-plane")}
+	f.r.Client = refuseTaints(f.r.Client.(client.WithWatch)) //nolint:forcetypeassert // the fake client is one
+
+	_, err := f.r.reconcileMachines(context.Background(), f.cluster, f.tcp, &clusterv1.MachineList{Items: f.current(t)}, nil)
+
+	require.ErrorContains(t, err, "failed to apply the taints to default/m1")
+	require.ErrorContains(t, err, "failed to apply the taints to default/m2")
+
+	assert.Equal(t, 1, f.r.RuntimeClient.(*fakeCaller).calls, "the extension is asked about m1 all the same") //nolint:forcetypeassert // set by the fixture
+	assert.Contains(t, f.get(t, "m1").Annotations, clusterv1.UpdateInProgressAnnotation, "and its update is started")
+
+	events := strings.Join(f.events(), "\n")
+	assert.Contains(t, events, "MachineTaintsNotApplied")
+	assert.Contains(t, events, "MachineTaintPropagation")
 }
