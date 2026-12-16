@@ -12,7 +12,7 @@ match_deps = "^github.com/(talos-systems/[a-zA-Z0-9-]+)$"
 ignore_deps = ["github.com/siderolabs/cluster-api-bootstrap-provider-talos"]
 
 # previous release
-previous = "v0.11.1"
+previous = "v0.12.0"
 
 pre_release = false
 
@@ -21,26 +21,44 @@ preface = """\
 
 [notes]
 
-[notes.a-restrict-join]
-    title = "Restricting which machines can join"
+[notes.a-cluster-api]
+    title = "Cluster API v1.15"
         description = """\
-`controlPlaneConfig.controlplane` accepts `restrictJoin`, the bootstrap provider v0.11 field that
-ties joining Kubernetes to a living Cluster API Machine. Each control plane machine's kubelet then
-registers its Node with the Machine's UID as the label `bootstrap.cluster.x-k8s.io/talos-join-id`,
-and the admission policy the bootstrap provider keeps in the workload cluster admits it only
-while that Machine lives. Control plane machines keep the cluster-wide bootstrap token, which
-they define.
+The provider is built against Cluster API v1.15.0, controller-runtime v0.25 and the Kubernetes
+v1.37 libraries.
 
-Without the field, a cluster whose workers set `restrictJoin` admits control plane machines by
-the name of their existing Node, and its policy only warns while a new control plane machine
-joins. The bootstrap provider absorbs the change in place, so setting it does not replace the
-control plane machines. The field has no v1alpha3 counterpart and is carried through conversion
-like `imageFactory`.
+Cluster API v1.15 lets an in-place update extension say more when it is asked whether it can
+update a Machine, and the TalosControlPlane now acts on it:
+
+* `retryAfterSeconds`: the extension has not decided yet. The Machine is neither updated in
+  place nor replaced, and the extension is asked again after that time.
+* `allowedOperations`: the ways the extension lets the Machine be brought up to date. A change
+  it could absorb is not made in place when `UpdateInPlace` is left out, and a Machine is not
+  replaced when `Replace` is left out. With neither way open the rollout of that Machine is
+  blocked, and the extension is asked again after five minutes, or sooner when the control plane
+  is reconciled for another reason.
+* `affectsAvailability`: whether the update takes the Machine away for a while. The answer,
+  true when the extension says nothing, is written to the Machine's
+  `in-place-updates.internal.cluster.x-k8s.io/update-in-progress` annotation, where Cluster API
+  v1.15 reads it. The control plane itself still updates one machine at a time, whatever the
+  answer.
+
+A Machine on hold shows on the TalosControlPlane as `MachinesSpecUpToDate=False` with reason
+`WaitingForRolloutDecision` or `RolloutBlocked` and the extension's message. The bootstrap
+provider's extension sets none of the three fields, so nothing changes with it: its updates are
+made in place when it can absorb the change, and the Machine is replaced when it cannot.
+
+The pending `UpdateMachine` hook is now tracked with Cluster API's own helper, which v1.15 made
+importable, instead of the provider's copy of it.
 """
 
 [notes.b-deps]
     title = "Dependencies"
         description = """\
-The bootstrap provider (`github.com/sidero-community/cluster-api-bootstrap-provider-talos`) is
-updated from v0.10.0 to v0.11.1.
+* `sigs.k8s.io/cluster-api` v1.14.3 → v1.15.0
+* `sigs.k8s.io/controller-runtime` v0.25.2 → v0.25.3
+* `k8s.io/*` v0.37.2 → v0.37.3
+
+The bootstrap provider (`github.com/sidero-community/cluster-api-bootstrap-provider-talos`) stays
+at v0.11.1; only its API types are used.
 """
