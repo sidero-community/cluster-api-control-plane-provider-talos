@@ -121,6 +121,15 @@ that is gone is cleaned up. A later release can stop serving an old API version 
 is stored in it. `--skip-crd-migration-phases=StorageVersionMigration,CleanupManagedFields` turns
 off either step, or both.
 
+The machine configuration under `spec.controlPlaneConfig.controlplane` is the bootstrap provider's
+`TalosConfigSpec`, and each API version here takes it from the bootstrap provider's API version of
+the same name: `v1beta2` from `bootstrap.cluster.x-k8s.io/v1beta2`, `v1beta1` from `v1beta1`,
+`v1alpha3` from `v1alpha3`. The provider also reads and writes the TalosConfigs of its machines as
+`bootstrap.cluster.x-k8s.io/v1beta2`. It therefore needs a bootstrap provider that serves that API
+version: upgrade the bootstrap provider first, or both together. Next to a bootstrap provider
+that does not serve it, the control plane provider cannot read or create a TalosConfig, and no
+TalosControlPlane is reconciled until the bootstrap provider is upgraded.
+
 The annotation that carries the fields `v1alpha3` does not have comes at a price for server-side
 apply. A TalosControlPlane that a field manager has written through `v1alpha3` (`kubectl get
 taloscontrolplane <name> -o yaml --show-managed-fields` shows each manager with its `apiVersion`)
@@ -128,7 +137,7 @@ keeps such a field when a server-side apply leaves it out: the API server conver
 `v1alpha3` and back to work out what to take away, and the field returns from the annotation.
 `spec.machineTemplate.metadata`, the `readinessGates`, `deletion` and `taints` of
 `spec.machineTemplate.spec`, `spec.remediation`, `spec.machineNamingStrategy`, and the
-`imageFactory` and `restrictJoin` of the machine configuration are such fields. A new value for
+`imageFactory`, `restrictJoin` and `resetOnDelete` of the machine configuration are such fields. A new value for
 them is applied as written; to take one away from such an object, remove it with `kubectl edit`
 or a patch. Objects that were only ever written through `v1beta1` and `v1beta2` do not have this
 limit: the two have the same `spec`.
@@ -257,6 +266,8 @@ When you provide `data` this way, the bootstrap provider uses the supplied Talos
 `controlPlaneConfig.controlplane` accepts every field of the bootstrap provider's `TalosConfigSpec`, including `imageFactory`: the Talos Image Factory schematic (extensions, extra kernel arguments, overlay, bootloader) the control plane machines install and upgrade with. The bootstrap provider registers the schematic and renders the installer image from it (an `UnattendedInstallConfig` document from Talos 1.14, `machine.install.image` before); see its README for the field reference. Changing the block rolls the control plane like any other `controlPlaneConfig` change.
 
 It also accepts `restrictJoin` (bootstrap provider v0.11 or later), which ties joining Kubernetes to a living Cluster API Machine: each control plane machine's kubelet registers its Node with the Machine's UID as a label, and an admission policy the bootstrap provider keeps in the workload cluster only admits living Machines. Control plane machines keep the cluster-wide bootstrap token, which they define. Without it, a cluster whose workers set `restrictJoin` admits control plane machines by the name of their existing Node, and the policy only warns while a new control plane machine joins. See "Restricting which machines can join" in the bootstrap provider's README.
+
+`resetOnDelete` is part of the bootstrap provider's spec as well, and so the field is accepted here, but the bootstrap provider acts on it for worker machines only: on a control plane it does nothing.
 
 An example of a more complex config:
 

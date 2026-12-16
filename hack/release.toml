@@ -76,8 +76,20 @@ gains `update` and `patch` on the provider's two CustomResourceDefinitions for i
 `--skip-crd-migration-phases=StorageVersionMigration,CleanupManagedFields` turns off either step,
 or both.
 
+The machine configuration in `spec.controlPlaneConfig.controlplane` is the bootstrap provider's
+`TalosConfigSpec`, and `v1beta2` takes it from the bootstrap provider's own new API version,
+`bootstrap.cluster.x-k8s.io/v1beta2`; `v1beta1` and `v1alpha3` keep the one of the bootstrap
+provider's version of the same name. The two newer ones have the same fields. The provider also
+reads and writes the TalosConfigs of its machines in that version now, so **it needs a bootstrap
+provider that serves `bootstrap.cluster.x-k8s.io/v1beta2`**. Upgrade the bootstrap provider
+first, or both together: next to an older bootstrap provider no TalosControlPlane is reconciled.
+
+`controlPlaneConfig.controlplane` gains `resetOnDelete` with the newer bootstrap provider types.
+The bootstrap provider acts on it for worker machines only; on a control plane it does nothing.
+
 For Go clients: the kinds' conditions, constants, webhooks and helpers moved from `api/v1beta1`
-to `api/v1beta2`; `api/v1beta1` keeps the types.
+to `api/v1beta2`; `api/v1beta1` keeps the types. `api/v1beta2` embeds the `TalosConfigSpec` of
+the bootstrap provider's `api/v1beta2`.
 """
 
 [notes.ba-contract]
@@ -183,6 +195,7 @@ A TalosConfig that kept a field in this way loses it with its next in-place upda
 * `sigs.k8s.io/controller-runtime` v0.25.2 → v0.25.3
 * `k8s.io/*` v0.37.2 → v0.37.3
 
-The bootstrap provider (`github.com/sidero-community/cluster-api-bootstrap-provider-talos`) stays
-at v0.11.1; only its API types are used.
+The bootstrap provider (`github.com/sidero-community/cluster-api-bootstrap-provider-talos`) moves
+from v0.11.1 to its `main` at 4ea5545, the first to have `api/v1beta2`; only its API types are
+used.
 """
