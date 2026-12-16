@@ -12,6 +12,8 @@ package v1beta1
 import (
 	unsafe "unsafe"
 
+	apiv1beta1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	apiv1beta2 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta2"
 	v1beta2 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta2"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	conversion "k8s.io/apimachinery/pkg/conversion"
@@ -232,6 +234,16 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}); err != nil {
 		return err
 	}
+	if err := s.AddConversionFunc((*apiv1beta1.TalosConfigSpec)(nil), (*apiv1beta2.TalosConfigSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1beta1_TalosConfigSpec_To_v1beta2_TalosConfigSpec(a.(*apiv1beta1.TalosConfigSpec), b.(*apiv1beta2.TalosConfigSpec), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddConversionFunc((*apiv1beta2.TalosConfigSpec)(nil), (*apiv1beta1.TalosConfigSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1beta2_TalosConfigSpec_To_v1beta1_TalosConfigSpec(a.(*apiv1beta2.TalosConfigSpec), b.(*apiv1beta1.TalosConfigSpec), scope)
+	}); err != nil {
+		return err
+	}
 	if err := s.AddConversionFunc((*v1beta2.TalosControlPlaneStatus)(nil), (*TalosControlPlaneStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
 		return Convert_v1beta2_TalosControlPlaneStatus_To_v1beta1_TalosControlPlaneStatus(a.(*v1beta2.TalosControlPlaneStatus), b.(*TalosControlPlaneStatus), scope)
 	}); err != nil {
@@ -241,7 +253,9 @@ func RegisterConversions(s *runtime.Scheme) error {
 }
 
 func autoConvert_v1beta1_ControlPlaneConfig_To_v1beta2_ControlPlaneConfig(in *ControlPlaneConfig, out *v1beta2.ControlPlaneConfig, s conversion.Scope) error {
-	out.ControlPlaneConfig = in.ControlPlaneConfig
+	if err := Convert_v1beta1_TalosConfigSpec_To_v1beta2_TalosConfigSpec(&in.ControlPlaneConfig, &out.ControlPlaneConfig, s); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -251,7 +265,9 @@ func Convert_v1beta1_ControlPlaneConfig_To_v1beta2_ControlPlaneConfig(in *Contro
 }
 
 func autoConvert_v1beta2_ControlPlaneConfig_To_v1beta1_ControlPlaneConfig(in *v1beta2.ControlPlaneConfig, out *ControlPlaneConfig, s conversion.Scope) error {
-	out.ControlPlaneConfig = in.ControlPlaneConfig
+	if err := Convert_v1beta2_TalosConfigSpec_To_v1beta1_TalosConfigSpec(&in.ControlPlaneConfig, &out.ControlPlaneConfig, s); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -670,7 +686,17 @@ func Convert_v1beta2_TalosControlPlaneTemplate_To_v1beta1_TalosControlPlaneTempl
 
 func autoConvert_v1beta1_TalosControlPlaneTemplateList_To_v1beta2_TalosControlPlaneTemplateList(in *TalosControlPlaneTemplateList, out *v1beta2.TalosControlPlaneTemplateList, s conversion.Scope) error {
 	out.ListMeta = in.ListMeta
-	out.Items = *(*[]v1beta2.TalosControlPlaneTemplate)(unsafe.Pointer(&in.Items))
+	if in.Items != nil {
+		in, out := &in.Items, &out.Items
+		*out = make([]v1beta2.TalosControlPlaneTemplate, len(*in))
+		for i := range *in {
+			if err := Convert_v1beta1_TalosControlPlaneTemplate_To_v1beta2_TalosControlPlaneTemplate(&(*in)[i], &(*out)[i], s); err != nil {
+				return err
+			}
+		}
+	} else {
+		out.Items = nil
+	}
 	return nil
 }
 
@@ -681,7 +707,17 @@ func Convert_v1beta1_TalosControlPlaneTemplateList_To_v1beta2_TalosControlPlaneT
 
 func autoConvert_v1beta2_TalosControlPlaneTemplateList_To_v1beta1_TalosControlPlaneTemplateList(in *v1beta2.TalosControlPlaneTemplateList, out *TalosControlPlaneTemplateList, s conversion.Scope) error {
 	out.ListMeta = in.ListMeta
-	out.Items = *(*[]TalosControlPlaneTemplate)(unsafe.Pointer(&in.Items))
+	if in.Items != nil {
+		in, out := &in.Items, &out.Items
+		*out = make([]TalosControlPlaneTemplate, len(*in))
+		for i := range *in {
+			if err := Convert_v1beta2_TalosControlPlaneTemplate_To_v1beta1_TalosControlPlaneTemplate(&(*in)[i], &(*out)[i], s); err != nil {
+				return err
+			}
+		}
+	} else {
+		out.Items = nil
+	}
 	return nil
 }
 

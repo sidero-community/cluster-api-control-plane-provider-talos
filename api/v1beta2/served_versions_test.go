@@ -12,7 +12,8 @@ import (
 	"time"
 
 	cabptv1alpha3 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
-	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	cabptv1beta1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -137,6 +138,13 @@ func TestEveryServedVersionReadsWhatAnotherWrote(t *testing.T) {
 		ImageFactory: &cabptv1.ImageFactorySpec{Extensions: []string{"siderolabs/nvme-cli"}},
 		RestrictJoin: true,
 	}
+	// The same machine configuration as v1beta1 spells it.
+	configV1beta1 := cabptv1beta1.TalosConfigSpec{
+		GenerateType: "controlplane",
+		TalosVersion: "v1.14",
+		ImageFactory: &cabptv1beta1.ImageFactorySpec{Extensions: []string{"siderolabs/nvme-cli"}},
+		RestrictJoin: true,
+	}
 
 	t.Run("written as v1beta1", func(t *testing.T) {
 		written := &controlplanev1beta1.TalosControlPlane{
@@ -148,7 +156,7 @@ func TestEveryServedVersionReadsWhatAnotherWrote(t *testing.T) {
 					Spec: controlplanev1beta1.TalosControlPlaneMachineTemplateSpec{InfrastructureRef: infrastructureRef()},
 				},
 				MachineNamingStrategy: &controlplanev1beta1.MachineNamingStrategy{Template: "{{ .cluster.name }}-cp-{{ .random }}"},
-				ControlPlaneConfig:    controlplanev1beta1.ControlPlaneConfig{ControlPlaneConfig: config},
+				ControlPlaneConfig:    controlplanev1beta1.ControlPlaneConfig{ControlPlaneConfig: configV1beta1},
 			},
 		}
 		require.NoError(t, c.Create(ctx, written))
@@ -219,7 +227,7 @@ func TestEveryServedVersionReadsWhatAnotherWrote(t *testing.T) {
 		require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(written), read))
 		require.Equal(t, "v1.35.0", read.Spec.Version)
 		require.Equal(t, infrastructureRef(), read.Spec.MachineTemplate.Spec.InfrastructureRef)
-		require.Equal(t, config, read.Spec.ControlPlaneConfig.ControlPlaneConfig)
+		require.Equal(t, configV1beta1, read.Spec.ControlPlaneConfig.ControlPlaneConfig)
 	})
 
 	t.Run("written as v1alpha3", func(t *testing.T) {
@@ -265,7 +273,7 @@ func TestEveryServedVersionReadsWhatAnotherWrote(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Name: "from-v1beta1", Namespace: metav1.NamespaceDefault},
 			Spec: controlplanev1beta1.TalosControlPlaneTemplateSpec{Template: controlplanev1beta1.TalosControlPlaneTemplateResource{
 				Spec: controlplanev1beta1.TalosControlPlaneTemplateResourceSpec{
-					ControlPlaneConfig: controlplanev1beta1.ControlPlaneConfig{ControlPlaneConfig: config},
+					ControlPlaneConfig: controlplanev1beta1.ControlPlaneConfig{ControlPlaneConfig: configV1beta1},
 				},
 			}},
 		}
@@ -278,7 +286,7 @@ func TestEveryServedVersionReadsWhatAnotherWrote(t *testing.T) {
 
 		read := &controlplanev1beta1.TalosControlPlaneTemplate{}
 		require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(written), read))
-		require.Equal(t, config, read.Spec.Template.Spec.ControlPlaneConfig.ControlPlaneConfig)
+		require.Equal(t, configV1beta1, read.Spec.Template.Spec.ControlPlaneConfig.ControlPlaneConfig)
 		require.NotContains(t, read.Annotations, utilconversion.DataAnnotation)
 	})
 
@@ -305,7 +313,7 @@ func TestAdmissionCoversEveryServedVersion(t *testing.T) {
 					Spec: controlplanev1beta1.TalosControlPlaneMachineTemplateSpec{InfrastructureRef: infrastructureRef()},
 				},
 				ControlPlaneConfig: controlplanev1beta1.ControlPlaneConfig{
-					ControlPlaneConfig: cabptv1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.14"},
+					ControlPlaneConfig: cabptv1beta1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.14"},
 				},
 			},
 		}
@@ -344,7 +352,7 @@ func TestAdmissionCoversEveryServedVersion(t *testing.T) {
 			Spec: controlplanev1beta1.TalosControlPlaneTemplateSpec{Template: controlplanev1beta1.TalosControlPlaneTemplateResource{
 				Spec: controlplanev1beta1.TalosControlPlaneTemplateResourceSpec{
 					ControlPlaneConfig: controlplanev1beta1.ControlPlaneConfig{
-						ControlPlaneConfig: cabptv1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.13"},
+						ControlPlaneConfig: cabptv1beta1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.13"},
 					},
 				},
 			}},

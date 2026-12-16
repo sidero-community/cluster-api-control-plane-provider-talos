@@ -11,7 +11,7 @@ import (
 	"time"
 
 	bootstrapv1alpha3 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
-	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta2"
 	controlplanev1alpha3 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1alpha3"
 	controlplanev1beta1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
 	controlplanev1beta2 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta2"
@@ -64,6 +64,8 @@ var (
 func init() {
 	_ = clientgoscheme.AddToScheme(scheme)
 	_ = clusterv1.AddToScheme(scheme)
+	// The controllers read and write TalosConfigs in the bootstrap provider's v1beta2, so the
+	// bootstrap provider in the cluster has to serve that version.
 	_ = bootstrapv1.AddToScheme(scheme)
 	// The legacy init-node talosconfig path still reads a v1alpha3-only status field.
 	_ = bootstrapv1alpha3.AddToScheme(scheme)

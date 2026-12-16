@@ -19,7 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/conversion"
 
 	cabptv1alpha3 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
-	cabptv1beta1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	cabptv1beta2 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta2"
 	cpv1beta2 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta2"
 )
 
@@ -85,8 +85,9 @@ func (src *TalosControlPlane) ConvertTo(dstRaw conversion.Hub) error {
 		// The bootstrap provider's v1alpha3 spec has no imageFactory, so the embedded block
 		// only survives a round trip through the stash.
 		dst.Spec.ControlPlaneConfig.ControlPlaneConfig.ImageFactory = restored.Spec.ControlPlaneConfig.ControlPlaneConfig.ImageFactory
-		// Nor has it restrictJoin.
+		// Nor has it restrictJoin or resetOnDelete.
 		dst.Spec.ControlPlaneConfig.ControlPlaneConfig.RestrictJoin = restored.Spec.ControlPlaneConfig.ControlPlaneConfig.RestrictJoin
+		dst.Spec.ControlPlaneConfig.ControlPlaneConfig.ResetOnDelete = restored.Spec.ControlPlaneConfig.ControlPlaneConfig.ResetOnDelete
 		dst.Spec.MachineTemplate.ObjectMeta = restored.Spec.MachineTemplate.ObjectMeta
 		dst.Spec.MachineTemplate.Spec.ReadinessGates = restored.Spec.MachineTemplate.Spec.ReadinessGates
 		dst.Spec.MachineTemplate.Spec.Deletion = restored.Spec.MachineTemplate.Spec.Deletion
@@ -132,60 +133,23 @@ func (dst *TalosControlPlaneList) ConvertFrom(srcRaw conversion.Hub) error {
 	return Convert_v1beta2_TalosControlPlaneList_To_v1alpha3_TalosControlPlaneList(src, dst, nil)
 }
 
-// Convert_v1alpha3_TalosConfigSpec_To_v1beta1_TalosConfigSpec converts the bootstrap provider's
-// embedded machine configuration spec from its v1alpha3 shape to its v1beta1 shape.
+// Convert_v1alpha3_TalosConfigSpec_To_v1beta2_TalosConfigSpec converts the bootstrap provider's
+// embedded machine configuration spec from its v1alpha3 shape to its v1beta2 shape.
 //
-// This provider's own v1alpha3 API embeds the bootstrap provider's v1alpha3 spec, and the hub
-// embeds the v1beta1 one, as this provider's v1beta1 does. The two shapes carry
-// identical fields — v1beta1 adds only documentation and a generateType enum marker — but they are
-// distinct named types in distinct packages, so conversion-gen cannot infer the mapping and asks
-// for it to be spelled out here.
-func Convert_v1alpha3_TalosConfigSpec_To_v1beta1_TalosConfigSpec(in *cabptv1alpha3.TalosConfigSpec, out *cabptv1beta1.TalosConfigSpec, _ apimachineryconversion.Scope) error {
-	out.TalosVersion = in.TalosVersion
-	out.GenerateType = in.GenerateType
-	out.Data = in.Data
-	out.StrategicPatches = in.StrategicPatches
-	out.Hostname.Source = cabptv1beta1.HostnameSource(in.Hostname.Source)
-
-	out.ConfigPatches = nil
-	if in.ConfigPatches != nil {
-		out.ConfigPatches = make([]cabptv1beta1.ConfigPatches, len(in.ConfigPatches))
-		for i := range in.ConfigPatches {
-			out.ConfigPatches[i] = cabptv1beta1.ConfigPatches{
-				Op:    in.ConfigPatches[i].Op,
-				Path:  in.ConfigPatches[i].Path,
-				Value: in.ConfigPatches[i].Value,
-			}
-		}
-	}
-
-	return nil
+// Every version of this provider's API embeds the spec of the bootstrap provider's version of the
+// same name, so this is the bootstrap provider's own conversion between its v1alpha3 and its hub.
+// conversion-gen does not see conversion functions of other packages
+// (https://github.com/kubernetes/code-generator/issues/94) and asks for a local one.
+func Convert_v1alpha3_TalosConfigSpec_To_v1beta2_TalosConfigSpec(in *cabptv1alpha3.TalosConfigSpec, out *cabptv1beta2.TalosConfigSpec, s apimachineryconversion.Scope) error {
+	return cabptv1alpha3.Convert_v1alpha3_TalosConfigSpec_To_v1beta2_TalosConfigSpec(in, out, s)
 }
 
-// Convert_v1beta1_TalosConfigSpec_To_v1alpha3_TalosConfigSpec is the inverse. It is lossy in two
-// fields: v1beta1 imageFactory (the Talos Image Factory schematic) and restrictJoin have no
-// v1alpha3 counterpart and are dropped here; TalosControlPlane.ConvertTo restores them from the
+// Convert_v1beta2_TalosConfigSpec_To_v1alpha3_TalosConfigSpec is the inverse. It loses the fields
+// the bootstrap provider's v1alpha3 spec has no place for: imageFactory (the Talos Image Factory
+// schematic), restrictJoin and resetOnDelete. TalosControlPlane.ConvertTo restores them from the
 // conversion-data annotation.
-func Convert_v1beta1_TalosConfigSpec_To_v1alpha3_TalosConfigSpec(in *cabptv1beta1.TalosConfigSpec, out *cabptv1alpha3.TalosConfigSpec, _ apimachineryconversion.Scope) error {
-	out.TalosVersion = in.TalosVersion
-	out.GenerateType = in.GenerateType
-	out.Data = in.Data
-	out.StrategicPatches = in.StrategicPatches
-	out.Hostname.Source = cabptv1alpha3.HostnameSource(in.Hostname.Source)
-
-	out.ConfigPatches = nil
-	if in.ConfigPatches != nil {
-		out.ConfigPatches = make([]cabptv1alpha3.ConfigPatches, len(in.ConfigPatches))
-		for i := range in.ConfigPatches {
-			out.ConfigPatches[i] = cabptv1alpha3.ConfigPatches{
-				Op:    in.ConfigPatches[i].Op,
-				Path:  in.ConfigPatches[i].Path,
-				Value: in.ConfigPatches[i].Value,
-			}
-		}
-	}
-
-	return nil
+func Convert_v1beta2_TalosConfigSpec_To_v1alpha3_TalosConfigSpec(in *cabptv1beta2.TalosConfigSpec, out *cabptv1alpha3.TalosConfigSpec, s apimachineryconversion.Scope) error {
+	return cabptv1alpha3.Convert_v1beta2_TalosConfigSpec_To_v1alpha3_TalosConfigSpec(in, out, s)
 }
 
 // Convert_v1alpha3_TalosControlPlaneSpec_To_v1beta2_TalosControlPlaneSpec wraps the autogenerated
@@ -326,5 +290,5 @@ func convertToObjectReference(ref *clusterv1.ContractVersionedObjectReference, n
 // Convert_v1alpha3_ControlPlaneConfig_To_v1beta2_ControlPlaneConfig drops `init`, which the hub
 // no longer has; the provider has bootstrapped through the Cluster API Bootstrap call since v0.4.0.
 func Convert_v1alpha3_ControlPlaneConfig_To_v1beta2_ControlPlaneConfig(in *ControlPlaneConfig, out *cpv1beta2.ControlPlaneConfig, s apimachineryconversion.Scope) error {
-	return Convert_v1alpha3_TalosConfigSpec_To_v1beta1_TalosConfigSpec(&in.ControlPlaneConfig, &out.ControlPlaneConfig, s)
+	return Convert_v1alpha3_TalosConfigSpec_To_v1beta2_TalosConfigSpec(&in.ControlPlaneConfig, &out.ControlPlaneConfig, s)
 }

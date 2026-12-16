@@ -27,6 +27,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
+	cabptv1beta1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
 	controlplanev1alpha3 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1alpha3"
 	controlplanev1beta1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
 	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta2"
@@ -160,7 +161,7 @@ func TestTaintsSetByServerSideApplyAreTakenAwayAgain(t *testing.T) {
 							},
 						},
 					},
-					ControlPlaneConfig: controlplanev1beta1.ControlPlaneConfig{ControlPlaneConfig: talosConfigSpec("controlplane", nil)},
+					ControlPlaneConfig: controlplanev1beta1.ControlPlaneConfig{ControlPlaneConfig: cabptv1beta1.TalosConfigSpec{GenerateType: "controlplane"}},
 				},
 			}
 			require.NoError(t, c.Create(ctx, controlPlane))

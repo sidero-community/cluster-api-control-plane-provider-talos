@@ -10,6 +10,8 @@ import (
 	utilconversion "sigs.k8s.io/cluster-api/util/conversion"
 	"sigs.k8s.io/controller-runtime/pkg/conversion"
 
+	cabptv1beta1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	cabptv1beta2 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta2"
 	controlplanev1beta2 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta2"
 )
 
@@ -28,6 +30,11 @@ import (
 // annotation of the object as it was before. The taints of a Cluster with a managed topology came
 // back that way while they lived in the hub alone. Cluster API added the taints to its own
 // v1beta1 types for the same reason.
+//
+// The machine configuration is the bootstrap provider's TalosConfigSpec, and each version here
+// embeds the one of the bootstrap provider's version of the same name. Those two have the same
+// fields, so the rule above holds for them as well; TestEmbeddedMachineConfigHasTheSameFields
+// fails when a newer bootstrap provider breaks that.
 
 // ConvertTo converts this TalosControlPlane to the Hub version (v1beta2).
 func (src *TalosControlPlane) ConvertTo(dstRaw conversion.Hub) error {
@@ -114,4 +121,18 @@ func (dst *TalosControlPlaneTemplateList) ConvertFrom(srcRaw conversion.Hub) err
 // from the conversion-data annotation.
 func Convert_v1beta2_TalosControlPlaneStatus_To_v1beta1_TalosControlPlaneStatus(in *controlplanev1beta2.TalosControlPlaneStatus, out *TalosControlPlaneStatus, s apimachineryconversion.Scope) error {
 	return autoConvert_v1beta2_TalosControlPlaneStatus_To_v1beta1_TalosControlPlaneStatus(in, out, s)
+}
+
+// Implement local conversion func because conversion-gen is not aware of conversion func in other
+// packages (see https://github.com/kubernetes/code-generator/issues/94).
+
+// Convert_v1beta1_TalosConfigSpec_To_v1beta2_TalosConfigSpec converts the embedded machine
+// configuration the way the bootstrap provider converts its own TalosConfig.
+func Convert_v1beta1_TalosConfigSpec_To_v1beta2_TalosConfigSpec(in *cabptv1beta1.TalosConfigSpec, out *cabptv1beta2.TalosConfigSpec, s apimachineryconversion.Scope) error {
+	return cabptv1beta1.Convert_v1beta1_TalosConfigSpec_To_v1beta2_TalosConfigSpec(in, out, s)
+}
+
+// Convert_v1beta2_TalosConfigSpec_To_v1beta1_TalosConfigSpec is the inverse.
+func Convert_v1beta2_TalosConfigSpec_To_v1beta1_TalosConfigSpec(in *cabptv1beta2.TalosConfigSpec, out *cabptv1beta1.TalosConfigSpec, s apimachineryconversion.Scope) error {
+	return cabptv1beta1.Convert_v1beta2_TalosConfigSpec_To_v1beta1_TalosConfigSpec(in, out, s)
 }

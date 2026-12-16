@@ -13,7 +13,7 @@ import (
 	"time"
 
 	. "github.com/onsi/gomega"
-	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta2"
 	"github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate/secrets"
@@ -725,6 +725,13 @@ func (suite *ControllersSuite) TestRollingUpdate() {
 		talosconfig := &bootstrapv1.TalosConfig{}
 
 		g.Expect(fakeClient.Get(suite.ctx, client.ObjectKey{Name: machine.Spec.Bootstrap.ConfigRef.Name, Namespace: machine.Namespace}, talosconfig)).NotTo(HaveOccurred())
+
+		// The controller writes the bootstrap provider's v1beta2, which is why the README asks
+		// for a bootstrap provider that serves it.
+		written := &unstructured.Unstructured{}
+		written.SetAPIVersion("bootstrap.cluster.x-k8s.io/v1beta2")
+		written.SetKind("TalosConfig")
+		g.Expect(fakeClient.Get(suite.ctx, client.ObjectKeyFromObject(talosconfig), written)).To(Succeed())
 
 		patchHelper, err := patch.NewHelper(talosconfig, fakeClient)
 		talosconfig.Spec.TalosVersion = "v1.5.0"

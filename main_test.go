@@ -7,7 +7,7 @@ package main
 import (
 	"testing"
 
-	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta2"
 	"github.com/stretchr/testify/require"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -31,7 +31,7 @@ func TestSchemeKnowsEveryTypeTheManagerUses(t *testing.T) {
 		"TalosControlPlane v1alpha3":        &controlplanev1alpha3.TalosControlPlane{},
 		"TalosControlPlaneTemplate v1beta2": &controlplanev1beta2.TalosControlPlaneTemplate{},
 		"TalosControlPlaneTemplate v1beta1": &controlplanev1beta1.TalosControlPlaneTemplate{},
-		"TalosConfig":                       &bootstrapv1.TalosConfig{},
+		"TalosConfig v1beta2":               &bootstrapv1.TalosConfig{},
 		"Machine":                           &clusterv1.Machine{},
 		"ExtensionConfig":                   &runtimev1.ExtensionConfig{},
 		"CustomResourceDefinition":          &apiextensionsv1.CustomResourceDefinition{},

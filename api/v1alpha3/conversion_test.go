@@ -9,7 +9,7 @@ import (
 	"time"
 
 	cabptv1alpha3 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
-	cabptv1beta1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	cabptv1beta2 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta2"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -22,16 +22,16 @@ import (
 )
 
 // The bootstrap provider's machine configuration spec is embedded in this provider's CRD: the
-// v1alpha3 API embeds the bootstrap provider's v1alpha3 shape and the hub embeds its v1beta1
-// shape, bridged by hand-written conversions.
+// v1alpha3 API embeds the bootstrap provider's v1alpha3 shape and the hub embeds its v1beta2
+// shape, bridged by the bootstrap provider's own conversions.
 //
-// The two shapes are field-identical except for v1beta1's imageFactory and restrictJoin, so a field added to one
-// and forgotten in the conversion would be dropped silently rather than failing to compile. These
+// The hub's shape has fields v1alpha3 has no place for, so a field added to it and forgotten in
+// TalosControlPlane.ConvertTo would be dropped silently rather than failing to compile. These
 // tests fuzz every field instead of asserting on a fixed example so that such a field is caught
-// when it appears rather than after it has already lost someone's configuration. imageFactory and
-// restrictJoin are the known exceptions: they cannot survive the spec-level round trip and are
-// covered by the object-level test below, which exercises the conversion-data annotation that
-// carries them.
+// when it appears rather than after it has already lost someone's configuration. The fields named
+// in TestTalosConfigSpecRoundTripsFromV1Beta2 are the known exceptions: they cannot survive the
+// spec-level round trip and are covered by the object-level test below, which exercises the
+// conversion-data annotation that carries them.
 const conversionFuzzIterations = 200
 
 func TestTalosConfigSpecRoundTripsFromV1Alpha3(t *testing.T) {
@@ -44,56 +44,58 @@ func TestTalosConfigSpecRoundTripsFromV1Alpha3(t *testing.T) {
 
 		filler.Fill(&start)
 
-		var hub cabptv1beta1.TalosConfigSpec
+		var hub cabptv1beta2.TalosConfigSpec
 
-		require.NoError(t, Convert_v1alpha3_TalosConfigSpec_To_v1beta1_TalosConfigSpec(&start, &hub, nil))
+		require.NoError(t, Convert_v1alpha3_TalosConfigSpec_To_v1beta2_TalosConfigSpec(&start, &hub, nil))
 
 		var back cabptv1alpha3.TalosConfigSpec
 
-		require.NoError(t, Convert_v1beta1_TalosConfigSpec_To_v1alpha3_TalosConfigSpec(&hub, &back, nil))
+		require.NoError(t, Convert_v1beta2_TalosConfigSpec_To_v1alpha3_TalosConfigSpec(&hub, &back, nil))
 
 		require.Equal(t, start, back)
 	}
 }
 
-// Starting from the hub is the direction that catches a v1beta1-only field: converting down to
-// v1alpha3 and back would quietly lose it.
-func TestTalosConfigSpecRoundTripsFromV1Beta1(t *testing.T) {
+// Starting from the hub is the direction that catches a field of the hub alone: converting down
+// to v1alpha3 and back would quietly lose it.
+func TestTalosConfigSpecRoundTripsFromV1Beta2(t *testing.T) {
 	t.Parallel()
 
 	filler := randfill.New().NilChance(0.2).NumElements(0, 3)
 
 	for range conversionFuzzIterations {
-		var start cabptv1beta1.TalosConfigSpec
+		var start cabptv1beta2.TalosConfigSpec
 
 		filler.Fill(&start)
 
-		// v1alpha3 has neither field; TalosControlPlane.ConvertTo restores them, see below.
+		// v1alpha3 has none of these; TalosControlPlane.ConvertTo restores them, see below.
 		start.ImageFactory = nil
 		start.RestrictJoin = false
+		start.ResetOnDelete = false
 
 		var spoke cabptv1alpha3.TalosConfigSpec
 
-		require.NoError(t, Convert_v1beta1_TalosConfigSpec_To_v1alpha3_TalosConfigSpec(&start, &spoke, nil))
+		require.NoError(t, Convert_v1beta2_TalosConfigSpec_To_v1alpha3_TalosConfigSpec(&start, &spoke, nil))
 
-		var back cabptv1beta1.TalosConfigSpec
+		var back cabptv1beta2.TalosConfigSpec
 
-		require.NoError(t, Convert_v1alpha3_TalosConfigSpec_To_v1beta1_TalosConfigSpec(&spoke, &back, nil))
+		require.NoError(t, Convert_v1alpha3_TalosConfigSpec_To_v1beta2_TalosConfigSpec(&spoke, &back, nil))
 
 		require.Equal(t, start, back)
 	}
 }
 
-// imageFactory and restrictJoin exist only in the hub's embedded spec. A TalosControlPlane
-// converted down to v1alpha3 and back must carry them through the conversion-data annotation.
+// imageFactory, restrictJoin and resetOnDelete exist only in the hub's embedded spec. A
+// TalosControlPlane converted down to v1alpha3 and back must carry them through the
+// conversion-data annotation.
 func TestTalosControlPlaneRoundTripPreservesHubOnlyConfigFields(t *testing.T) {
 	t.Parallel()
 
-	block := func(ext string) *cabptv1beta1.ImageFactorySpec {
-		return &cabptv1beta1.ImageFactorySpec{
+	block := func(ext string) *cabptv1beta2.ImageFactorySpec {
+		return &cabptv1beta2.ImageFactorySpec{
 			Extensions:      []string{ext},
 			ExtraKernelArgs: []string{"talos.logging.kernel=udp://10.0.0.5:514/"},
-			Overlay:         &cabptv1beta1.ImageFactoryOverlay{Name: "rpi_generic", Image: "ghcr.io/siderolabs/sbc-raspberrypi"},
+			Overlay:         &cabptv1beta2.ImageFactoryOverlay{Name: "rpi_generic", Image: "ghcr.io/siderolabs/sbc-raspberrypi"},
 			Bootloader:      "sd-boot",
 		}
 	}
@@ -103,7 +105,7 @@ func TestTalosControlPlaneRoundTripPreservesHubOnlyConfigFields(t *testing.T) {
 		Spec: cpv1beta2.TalosControlPlaneSpec{
 			Version: "v1.34.0",
 			ControlPlaneConfig: cpv1beta2.ControlPlaneConfig{
-				ControlPlaneConfig: cabptv1beta1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.14", ImageFactory: block("siderolabs/intel-ucode"), RestrictJoin: true},
+				ControlPlaneConfig: cabptv1beta2.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.14", ImageFactory: block("siderolabs/intel-ucode"), RestrictJoin: true, ResetOnDelete: true},
 			},
 		},
 	}
@@ -118,6 +120,7 @@ func TestTalosControlPlaneRoundTripPreservesHubOnlyConfigFields(t *testing.T) {
 
 	require.Equal(t, hub.Spec.ControlPlaneConfig.ControlPlaneConfig.ImageFactory, restored.Spec.ControlPlaneConfig.ControlPlaneConfig.ImageFactory)
 	require.True(t, restored.Spec.ControlPlaneConfig.ControlPlaneConfig.RestrictJoin)
+	require.True(t, restored.Spec.ControlPlaneConfig.ControlPlaneConfig.ResetOnDelete)
 }
 
 // v1alpha3 still carries `init`; the hub does not, so it is dropped on the way up and restored
@@ -183,7 +186,7 @@ func TestTalosControlPlaneRoundTripPreservesRemediation(t *testing.T) {
 		Spec: cpv1beta2.TalosControlPlaneSpec{
 			Version: "v1.34.0",
 			ControlPlaneConfig: cpv1beta2.ControlPlaneConfig{
-				ControlPlaneConfig: cabptv1beta1.TalosConfigSpec{GenerateType: "controlplane"},
+				ControlPlaneConfig: cabptv1beta2.TalosConfigSpec{GenerateType: "controlplane"},
 			},
 			Remediation: cpv1beta2.TalosControlPlaneRemediationSpec{
 				MaxRetry:                ptr.To[int32](5),

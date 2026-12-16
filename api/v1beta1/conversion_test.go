@@ -6,10 +6,13 @@ package v1beta1
 
 import (
 	"encoding/json"
+	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 
-	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	cabptv1beta1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta2"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -51,6 +54,11 @@ func TestFuzzyConversion(t *testing.T) {
 func patchFuzzFuncs(_ runtimeserializer.CodecFactory) []any {
 	return []any{
 		func(in *cabptv1.ConfigPatches, c randfill.Continue) {
+			c.FillNoCustom(in)
+
+			in.Value = apiextensionsv1.JSON{Raw: []byte(strconv.Quote(c.String(0)))}
+		},
+		func(in *cabptv1beta1.ConfigPatches, c randfill.Continue) {
 			c.FillNoCustom(in)
 
 			in.Value = apiextensionsv1.JSON{Raw: []byte(strconv.Quote(c.String(0)))}
@@ -254,4 +262,45 @@ func TestTaintsConvertAsAFieldAndNotInTheStash(t *testing.T) {
 	backTemplate := &controlplanev1beta2.TalosControlPlaneTemplate{}
 	require.NoError(t, spokeTemplate.ConvertTo(backTemplate))
 	require.Equal(t, template, backTemplate)
+}
+
+// This version and the hub each embed the bootstrap provider's TalosConfigSpec of the version of
+// the same name. A field only one of the two had could pass through v1beta1 in the conversion-data
+// annotation alone, and a field of the spec that lives there cannot be taken away again by
+// server-side apply (see conversion.go). So when a newer bootstrap provider makes this fail, the
+// field belongs in the bootstrap provider's other version as well, not in a stash here.
+func TestEmbeddedMachineConfigHasTheSameFields(t *testing.T) {
+	require.Equal(t,
+		shapeOf(reflect.TypeFor[cabptv1beta1.TalosConfigSpec]()),
+		shapeOf(reflect.TypeFor[cabptv1.TalosConfigSpec]()),
+	)
+}
+
+// shapeOf describes a type by the JSON fields it serializes to, all the way down through the
+// bootstrap provider's own types, so that two of its API versions can be compared.
+func shapeOf(typ reflect.Type) any {
+	switch typ.Kind() {
+	case reflect.Pointer:
+		return map[string]any{"pointer to": shapeOf(typ.Elem())}
+	case reflect.Slice:
+		return map[string]any{"list of": shapeOf(typ.Elem())}
+	case reflect.Map:
+		return map[string]any{"map from " + typ.Key().Kind().String() + " to": shapeOf(typ.Elem())}
+	case reflect.Struct:
+		// A type both versions take from elsewhere, such as a raw JSON value, is the same type.
+		if !strings.HasPrefix(typ.PkgPath(), "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/") {
+			return typ.String()
+		}
+
+		fields := map[string]any{}
+
+		for i := range typ.NumField() {
+			field := typ.Field(i)
+			fields[field.Name+" `"+field.Tag.Get("json")+"`"] = shapeOf(field.Type)
+		}
+
+		return fields
+	default:
+		return typ.Kind().String()
+	}
 }

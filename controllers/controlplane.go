@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta2"
 
 	"github.com/go-logr/logr"
 	"github.com/pkg/errors"

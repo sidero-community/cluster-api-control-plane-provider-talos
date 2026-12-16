@@ -19,7 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
-	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta2"
 	"github.com/siderolabs/cluster-api-control-plane-provider-talos/internal/ssa"
 )
 
@@ -95,10 +95,11 @@ func TestWriteDesiredTalosConfigTakesAwayWhatWasDropped(t *testing.T) {
 	for name, history := range map[string]func(t *testing.T, config *cabptv1.TalosConfig){
 		"from a TalosConfig as it was created": func(*testing.T, *cabptv1.TalosConfig) {},
 		// Up to this release the spec was applied, and the applier shares what it applied with the
-		// manager that created the object.
+		// manager that created the object. That release wrote the bootstrap provider's v1beta1,
+		// so its field ownership is recorded for that version.
 		"from a TalosConfig an earlier release applied to": func(t *testing.T, config *cabptv1.TalosConfig) {
 			applied := config.DeepCopy()
-			applied.TypeMeta = metav1.TypeMeta{APIVersion: cabptv1.GroupVersion.String(), Kind: "TalosConfig"}
+			applied.TypeMeta = metav1.TypeMeta{APIVersion: cabptv1.GroupVersion.Group + "/v1beta1", Kind: "TalosConfig"}
 			applied.ResourceVersion = ""
 			applied.ManagedFields = nil
 			require.NoError(t, ssa.Patch(ctx, c, applied))

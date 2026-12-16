@@ -13,7 +13,7 @@ import (
 	unsafe "unsafe"
 
 	apiv1alpha3 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
-	v1beta1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	apiv1beta2 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta2"
 	v1beta2 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta2"
 	corev1 "k8s.io/api/core/v1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -95,8 +95,8 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}); err != nil {
 		return err
 	}
-	if err := s.AddConversionFunc((*apiv1alpha3.TalosConfigSpec)(nil), (*v1beta1.TalosConfigSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1alpha3_TalosConfigSpec_To_v1beta1_TalosConfigSpec(a.(*apiv1alpha3.TalosConfigSpec), b.(*v1beta1.TalosConfigSpec), scope)
+	if err := s.AddConversionFunc((*apiv1alpha3.TalosConfigSpec)(nil), (*apiv1beta2.TalosConfigSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha3_TalosConfigSpec_To_v1beta2_TalosConfigSpec(a.(*apiv1alpha3.TalosConfigSpec), b.(*apiv1beta2.TalosConfigSpec), scope)
 	}); err != nil {
 		return err
 	}
@@ -110,13 +110,13 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}); err != nil {
 		return err
 	}
-	if err := s.AddConversionFunc((*v1beta1.TalosConfigSpec)(nil), (*apiv1alpha3.TalosConfigSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1beta1_TalosConfigSpec_To_v1alpha3_TalosConfigSpec(a.(*v1beta1.TalosConfigSpec), b.(*apiv1alpha3.TalosConfigSpec), scope)
+	if err := s.AddConversionFunc((*corev1beta2.ContractVersionedObjectReference)(nil), (*corev1.ObjectReference)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1beta2_ContractVersionedObjectReference_To_v1_ObjectReference(a.(*corev1beta2.ContractVersionedObjectReference), b.(*corev1.ObjectReference), scope)
 	}); err != nil {
 		return err
 	}
-	if err := s.AddConversionFunc((*corev1beta2.ContractVersionedObjectReference)(nil), (*corev1.ObjectReference)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1beta2_ContractVersionedObjectReference_To_v1_ObjectReference(a.(*corev1beta2.ContractVersionedObjectReference), b.(*corev1.ObjectReference), scope)
+	if err := s.AddConversionFunc((*apiv1beta2.TalosConfigSpec)(nil), (*apiv1alpha3.TalosConfigSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1beta2_TalosConfigSpec_To_v1alpha3_TalosConfigSpec(a.(*apiv1beta2.TalosConfigSpec), b.(*apiv1alpha3.TalosConfigSpec), scope)
 	}); err != nil {
 		return err
 	}
@@ -155,14 +155,14 @@ func autoConvert_v1_Condition_To_v1alpha3_Condition(in *v1.Condition, out *Condi
 
 func autoConvert_v1alpha3_ControlPlaneConfig_To_v1beta2_ControlPlaneConfig(in *ControlPlaneConfig, out *v1beta2.ControlPlaneConfig, s conversion.Scope) error {
 	// WARNING: in.InitConfig requires manual conversion: does not exist in peer-type
-	if err := Convert_v1alpha3_TalosConfigSpec_To_v1beta1_TalosConfigSpec(&in.ControlPlaneConfig, &out.ControlPlaneConfig, s); err != nil {
+	if err := Convert_v1alpha3_TalosConfigSpec_To_v1beta2_TalosConfigSpec(&in.ControlPlaneConfig, &out.ControlPlaneConfig, s); err != nil {
 		return err
 	}
 	return nil
 }
 
 func autoConvert_v1beta2_ControlPlaneConfig_To_v1alpha3_ControlPlaneConfig(in *v1beta2.ControlPlaneConfig, out *ControlPlaneConfig, s conversion.Scope) error {
-	if err := Convert_v1beta1_TalosConfigSpec_To_v1alpha3_TalosConfigSpec(&in.ControlPlaneConfig, &out.ControlPlaneConfig, s); err != nil {
+	if err := Convert_v1beta2_TalosConfigSpec_To_v1alpha3_TalosConfigSpec(&in.ControlPlaneConfig, &out.ControlPlaneConfig, s); err != nil {
 		return err
 	}
 	return nil

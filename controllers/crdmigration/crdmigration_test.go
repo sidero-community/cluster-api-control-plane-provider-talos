@@ -14,7 +14,8 @@ import (
 	"time"
 
 	cabptv1alpha3 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
-	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	cabptv1beta1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -278,6 +279,7 @@ func TestMigratorRewritesObjectsStoredInAnOldVersion(t *testing.T) {
 	// Written while v1beta1 is the storage version, so all three are in etcd as v1beta1: a control
 	// plane with a status, one that came in as v1alpha3, and a template.
 	config := cabptv1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.14", RestrictJoin: true}
+	configV1beta1 := cabptv1beta1.TalosConfigSpec{GenerateType: "controlplane", TalosVersion: "v1.14", RestrictJoin: true}
 	infrastructureRef := clusterv1.ContractVersionedObjectReference{
 		APIGroup: "infrastructure.cluster.x-k8s.io", Kind: "TinkerbellMachineTemplate", Name: "control-plane",
 	}
@@ -290,7 +292,7 @@ func TestMigratorRewritesObjectsStoredInAnOldVersion(t *testing.T) {
 			MachineTemplate: controlplanev1beta1.TalosControlPlaneMachineTemplate{
 				Spec: controlplanev1beta1.TalosControlPlaneMachineTemplateSpec{InfrastructureRef: infrastructureRef},
 			},
-			ControlPlaneConfig: controlplanev1beta1.ControlPlaneConfig{ControlPlaneConfig: config},
+			ControlPlaneConfig: controlplanev1beta1.ControlPlaneConfig{ControlPlaneConfig: configV1beta1},
 		},
 	}
 	require.NoError(t, c.Create(ctx, controlPlane))
@@ -319,7 +321,7 @@ func TestMigratorRewritesObjectsStoredInAnOldVersion(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "from-v1beta1", Namespace: metav1.NamespaceDefault},
 		Spec: controlplanev1beta1.TalosControlPlaneTemplateSpec{Template: controlplanev1beta1.TalosControlPlaneTemplateResource{
 			Spec: controlplanev1beta1.TalosControlPlaneTemplateResourceSpec{
-				ControlPlaneConfig: controlplanev1beta1.ControlPlaneConfig{ControlPlaneConfig: config},
+				ControlPlaneConfig: controlplanev1beta1.ControlPlaneConfig{ControlPlaneConfig: configV1beta1},
 			},
 		}},
 	}
