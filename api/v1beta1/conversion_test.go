@@ -5,6 +5,7 @@
 package v1beta1
 
 import (
+	"encoding/json"
 	"strconv"
 	"testing"
 
@@ -142,6 +143,49 @@ func TestConversionLeavesNoStashOnTheHub(t *testing.T) {
 	require.Equal(t, hub.Labels, back.Labels)
 	require.Equal(t, hub.Spec, back.Spec)
 	require.Equal(t, hub.Status, back.Status)
+}
+
+// Every reader of v1beta1 gets the stash, so it holds what ConvertTo restores and no more: not a
+// second copy of the machine configuration.
+func TestStashHoldsOnlyWhatIsRestored(t *testing.T) {
+	hub := &controlplanev1beta2.TalosControlPlane{
+		ObjectMeta: metav1.ObjectMeta{Name: "tcp", Namespace: "default"},
+		Spec: controlplanev1beta2.TalosControlPlaneSpec{
+			Version: "v1.35.0",
+			ControlPlaneConfig: controlplanev1beta2.ControlPlaneConfig{ControlPlaneConfig: cabptv1.TalosConfigSpec{
+				GenerateType:     "controlplane",
+				StrategicPatches: []string{"machine:\n  install:\n    disk: /dev/only-in-the-spec"},
+			}},
+		},
+		Status: controlplanev1beta2.TalosControlPlaneStatus{
+			Replicas:      new(int32(3)),
+			ReadyReplicas: new(int32(0)),
+			Versions:      []clusterv1.StatusVersion{{Version: "v1.35.0", Replicas: 3}},
+			Selector:      "only-in-the-status",
+		},
+	}
+
+	spoke := &TalosControlPlane{}
+	require.NoError(t, spoke.ConvertFrom(hub.DeepCopy()))
+
+	stash := spoke.Annotations[utilconversion.DataAnnotation]
+	require.NotEmpty(t, stash)
+	require.NotContains(t, stash, "only-in-the-spec")
+	require.NotContains(t, stash, "only-in-the-status")
+
+	var stashed struct {
+		Status map[string]json.RawMessage `json:"status"`
+	}
+
+	require.NoError(t, json.Unmarshal([]byte(stash), &stashed))
+	require.Len(t, stashed.Status, 3)
+	require.JSONEq(t, "3", string(stashed.Status["replicas"]))
+	require.JSONEq(t, "0", string(stashed.Status["readyReplicas"]))
+	require.JSONEq(t, `[{"version":"v1.35.0","replicas":3}]`, string(stashed.Status["versions"]))
+
+	restored := roundTrip(t, hub)
+	require.Equal(t, hub.Spec, restored.Spec)
+	require.Equal(t, hub.Status, restored.Status)
 }
 
 // A template has the same fields in both versions, so nothing is stashed for it.

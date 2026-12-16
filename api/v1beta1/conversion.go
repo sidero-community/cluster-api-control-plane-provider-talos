@@ -17,8 +17,9 @@ import (
 // the fields it was released with, and the hub differs from it in the status alone: it has
 // status.versions, and its replicas and readyReplicas tell a count of zero from a count that was
 // never reported. Those three are what the conversion-data annotation carries through a reader
-// that writes the object back as v1beta1. A field that is added to the hub alone needs a place
-// there too; the round-trip test in this package fails until it gets one.
+// that writes the object back as v1beta1, and all that it carries. A field that is added to the
+// hub alone needs a place there too, in ConvertFrom and in ConvertTo; the round-trip test in this
+// package fails until it gets one.
 
 // ConvertTo converts this TalosControlPlane to the Hub version (v1beta2).
 func (src *TalosControlPlane) ConvertTo(dstRaw conversion.Hub) error {
@@ -60,8 +61,14 @@ func (dst *TalosControlPlane) ConvertFrom(srcRaw conversion.Hub) error {
 		return err
 	}
 
-	// Preserve Hub data on down-conversion.
-	return utilconversion.MarshalData(src, dst)
+	// Every reader of v1beta1 gets the annotation, so only what ConvertTo restores goes into it.
+	return utilconversion.MarshalData(&controlplanev1beta2.TalosControlPlane{
+		Status: controlplanev1beta2.TalosControlPlaneStatus{
+			Replicas:      src.Status.Replicas,
+			ReadyReplicas: src.Status.ReadyReplicas,
+			Versions:      src.Status.Versions,
+		},
+	}, dst)
 }
 
 // ConvertTo converts this TalosControlPlaneList to the Hub version (v1beta2).
