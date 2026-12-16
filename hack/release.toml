@@ -61,9 +61,9 @@ TalosControlPlane and TalosControlPlaneTemplate get `controlplane.cluster.x-k8s.
 is the version the provider stores and works with, and the one its CRDs name as the newest that
 implements the Cluster API v1beta2 contract, so Cluster API moves to it on its own.
 
-`v1beta1` stays served with the fields it was released with, and `v1alpha3` as before; existing
-objects and manifests need no change, and defaulting and validation apply to every version. The
-`spec` is the same in `v1beta1` and `v1beta2`: the one field this release adds to it,
+`v1beta1` stays served, and `v1alpha3` as before; existing objects and manifests need no change,
+and defaulting and validation apply to every version. The `spec` is the same in `v1beta1` and
+`v1beta2`: `v1beta1` keeps the fields it was released with, and the one field this release adds,
 `spec.machineTemplate.spec.taints`, is added to both. What is new in the `status` is in `v1beta2`
 alone: `status.versions`, and `replicas` and `readyReplicas` that tell a count of zero from a
 count that was never reported. A client that reads a TalosControlPlane as `v1beta1` and writes it
@@ -100,16 +100,19 @@ not have:
   `ClusterClass.spec.controlPlane.taints` arrive here; until now Cluster API had nowhere to
   write them for a Talos control plane. The field is in `v1beta1` as well as in `v1beta2`, as it
   is in Cluster API's own kinds, so a ClusterClass that names the `v1beta1` template needs no
-  change.
+  change. Taints that the Machines are refused, which happens when the `MachineTaintPropagation`
+  feature gate is off in Cluster API and on in this provider, do not stop the control plane: it
+  goes on without them and reports `MachineTaintsNotApplied`.
 
 A control plane Machine's `UpToDate` condition now stays false, with reason `Updating`, until the
 machine has arrived at its spec: while it is updated in place, and while its node runs another
 Kubernetes version than `Machine.spec.version`. Until this release it turned true as soon as the
 Machine object matched the TalosControlPlane. `status.upToDateReplicas` follows.
 
-Cluster API holds the upgrade of the workers of a managed topology while `spec.version` is above
-a version in `status.versions`. With the versions counted from the nodes, the workers are upgraded
-once every control plane node runs the new version.
+Cluster API takes a control plane to be upgrading while `spec.version` is above a version in
+`status.versions`: it holds the upgrade of the workers of a managed topology, and a MachineSet
+creates no new machines meanwhile. With the versions counted from the nodes, that ends once no
+control plane node runs an older version any more.
 
 What to expect after the upgrade: a control plane whose nodes do not run the Kubernetes version
 of their Machines, because Kubernetes was upgraded on the nodes without changing
@@ -130,20 +133,29 @@ extension drains and reboots the node, so two control plane nodes could be away 
 
 The control plane now waits for a machine that is being updated in place, whatever its spec says,
 before it updates, replaces, adds or removes a machine. It reports
-`MachinesSpecUpToDate=False` with reason `InPlaceUpdateInProgress` meanwhile. The machine that is
-being updated can still be remediated when it turns unhealthy; other unhealthy machines wait for
-the update, as before.
+`MachinesSpecUpToDate=False` with reason `InPlaceUpdateInProgress` meanwhile. Remediation waits
+for the update as before, unless the machine it would delete is the one that is being updated.
 
-Two more cases of the same kind are closed:
+An in-place update takes a node away for a while, and it could be started while the control plane
+was short of one already. It is no longer started:
 
-* An in-place update is no longer started while a control plane machine is being deleted. A
-  machine on its way out, by a scale down, a replacement or a remediation, takes its node and its
-  etcd member with it, and an update would have taken a second node away at the same time.
-* An in-place update that stopped half way through its start is completed. The update is started
-  by several writes, and the last of them marks the `UpdateMachine` hook as pending for Cluster
-  API. A provider that was restarted, or met an error, between those writes left a Machine that
-  was marked as updating and that Cluster API was not working on, and the control plane waited
-  for it without end. It now finishes the start of such an update before anything else.
+* while a control plane machine is being deleted, by a scale down, a replacement or a
+  remediation;
+* while the control plane has fewer machines than `spec.replicas`, or the replacement of a
+  remediated machine is still to be created. A machine that was deleted is gone before the one
+  that takes its place exists, and all that is left of etcd is healthy then: two members where
+  there should be three, of which an update would have restarted one. The control plane is scaled
+  up first, as the Kubeadm control plane provider does;
+* while the etcd member of a machine is still a learner. It runs a healthy etcd and does not
+  vote.
+
+The start of an in-place update is also made safe against being cut short. It is several writes,
+and the last of them marks the `UpdateMachine` hook as pending for Cluster API. A provider that
+was restarted, or met an error, between those writes left a Machine that was marked as updating
+and that Cluster API was not working on, and the control plane waited for it without end. The
+provider now completes such a start before anything else, reports in `RollingOut` (reason
+`InternalError`) when it cannot, and waits for its own cache to show a start it has made, so that
+a start is never taken for one that was cut short.
 """
 
 [notes.c-deps]

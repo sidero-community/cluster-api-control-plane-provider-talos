@@ -382,8 +382,9 @@ way the Kubeadm Control Plane provider does:
   version of their spec until the node reports one; `status.version` is the lowest of them.
   `status.replicas`, `readyReplicas`, `availableReplicas` and `upToDateReplicas` count the
   machines that are not being deleted, the last three from the conditions on the Machines. They
-  are left out only until the control plane has been reconciled for the first time, so a zero is
-  a count of zero. A control plane that is being deleted reports the last three as zero.
+  are left out until the machines have been counted for the first time, which does not happen
+  while the control plane is paused or its Cluster's infrastructure is not provisioned, so a zero
+  is a count of zero. A control plane that is being deleted reports the last three as zero.
 - `Paused` says whether the control plane is paused, by `Cluster.spec.paused` or by the
   `cluster.x-k8s.io/paused` annotation on the TalosControlPlane, and a paused control plane is
   not touched.
@@ -403,15 +404,32 @@ on its way to its spec: an in-place update of it is in progress, or its node doe
 Kubernetes version of `Machine.spec.version` yet (`Machine.status.version`, which Cluster API
 reads from the node). A machine only counts in `status.upToDateReplicas` once it is there.
 
-Cluster API holds the upgrade of the workers of a managed topology for as long as
-`spec.version` is above one of the versions in `status.versions`. Those are the versions the
-nodes run, so the workers of a cluster follow the control plane once every control plane node
-runs the new version, and not when the last Machine object was changed.
+Cluster API takes a control plane to be upgrading for as long as `spec.version` is above one of
+the versions in `status.versions`. Meanwhile it holds the upgrade of the workers of a managed
+topology, and, in any cluster, a MachineSet creates no new machines (its `ControlPlaneIsStable`
+preflight check). With the versions read from the nodes, the workers follow the control plane
+once no control plane node runs an older version any more, and not when the last Machine object
+was changed.
 
 The control plane changes one machine at a time. While a machine is being updated in place,
 nothing else is started: no other in-place update, no replacement, and no scaling up or down.
-Nor is an in-place update started while a machine is being deleted. Of the unhealthy machines,
-only the one that is being updated can be remediated meanwhile; the others wait for the update.
+Remediation waits for the update as well, unless the machine it would delete is the one that is
+being updated.
+
+An in-place update takes a node away for a while, so none is started while the control plane is
+short of one already:
+
+- while a machine is being deleted;
+- while there are fewer machines than `spec.replicas`, or the replacement of a remediated machine
+  is still to be created. The control plane is scaled up first;
+- while etcd or the control plane components of another machine are not healthy, or a machine's
+  etcd member is still a learner that does not vote.
+
+An in-place update is started by several writes. Should the provider stop between them, it
+completes them when it is back, before anything else. If it cannot, because the machine's
+TalosConfig is gone or its infrastructure template has changed to one the machine cannot be
+moved to, `RollingOut` says so with reason `InternalError` and the control plane does nothing
+else to its machines; deleting that Machine has it replaced.
 
 ### Node taints
 
@@ -448,8 +466,9 @@ a Machine are refused here as well (`node.kubernetes.io/*` except
 `node-role.kubernetes.io/master`), and so are taints altogether while the
 `MachineTaintPropagation` feature gate is off. The gate is on by default, for this provider
 (`--feature-gates`) and for Cluster API. Keep the two the same: with the gate off in Cluster API
-alone, the provider accepts taints that its Machines are then refused, and it does nothing else
-for the machines of that control plane until the taints are taken out again.
+alone, the provider accepts taints that its Machines are then refused. The control plane goes on
+working without them; every reconcile ends with an error and a `MachineTaintsNotApplied` event on
+the TalosControlPlane until the gates agree or the taints are taken out.
 
 Talos puts `node-role.kubernetes.io/control-plane:NoSchedule` on control plane nodes itself,
 unless the machine configuration sets `cluster.allowSchedulingOnControlPlanes`. That taint needs
