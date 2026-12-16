@@ -16,10 +16,12 @@ import (
 	controlplanev1beta1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
 	controlplanev1beta2 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta2"
 	"github.com/siderolabs/cluster-api-control-plane-provider-talos/controllers"
+	"github.com/siderolabs/cluster-api-control-plane-provider-talos/controllers/crdmigration"
 	"github.com/siderolabs/cluster-api-control-plane-provider-talos/internal/runtimeclient"
 	"github.com/spf13/pflag"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -49,13 +51,14 @@ var (
 )
 
 var (
-	enableLeaderElection bool
-	webhookPort          int
-	webhookCertDir       string
-	healthAddr           string
-	etcdCleanupTimeout   time.Duration
-	managerOptions       = flags.ManagerOptions{}
-	logOptions           = logs.NewOptions()
+	enableLeaderElection   bool
+	webhookPort            int
+	webhookCertDir         string
+	healthAddr             string
+	etcdCleanupTimeout     time.Duration
+	skipCRDMigrationPhases string
+	managerOptions         = flags.ManagerOptions{}
+	logOptions             = logs.NewOptions()
 )
 
 func init() {
@@ -71,6 +74,8 @@ func init() {
 	_ = controlplanev1beta2.AddToScheme(scheme)
 	// Needed so the in-place update path can read ExtensionConfig resources.
 	_ = runtimev1.AddToScheme(scheme)
+	// The CRD migrator reads and patches the provider's CustomResourceDefinitions.
+	_ = apiextensionsv1.AddToScheme(scheme)
 	// +kubebuilder:scaffold:scheme
 }
 
@@ -91,6 +96,11 @@ func InitFlags(fs *pflag.FlagSet) {
 	fs.DurationVar(&etcdCleanupTimeout, "etcd-cleanup-timeout", 2*time.Minute,
 		"How long the pre-terminate hook keeps retrying etcd member removal before it gives up, emits "+
 			"a warning event and releases the hook anyway so the Machine deletion can finish.")
+	fs.StringVar(&skipCRDMigrationPhases, "skip-crd-migration-phases", "",
+		"Comma-separated list of the CRD migration phases to skip. The manager rewrites the objects of its own "+
+			"CRDs that are still stored in an older API version (StorageVersionMigration) and removes managed "+
+			"fields entries of API versions that are no longer served (CleanupManagedFields); clusterctl stopped "+
+			"doing both with Cluster API v1.13. Skip a phase only when something else takes care of it.")
 	flags.AddManagerOptions(fs, &managerOptions)
 }
 
@@ -232,11 +242,24 @@ func main() {
 		os.Exit(1)
 	}
 
+	ctx := ctrl.SetupSignalHandler()
+
+	skipPhases, err := crdmigration.ParsePhases(skipCRDMigrationPhases)
+	if err != nil {
+		setupLog.Error(err, "invalid --skip-crd-migration-phases")
+		os.Exit(1)
+	}
+
+	if err := crdmigration.SetupWithManager(ctx, mgr, skipPhases); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "CRDMigrator")
+		os.Exit(1)
+	}
+
 	setupChecks(mgr)
 	// +kubebuilder:scaffold:builder
 
 	setupLog.Info("starting manager")
-	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
+	if err := mgr.Start(ctx); err != nil {
 		setupLog.Error(err, "problem running manager")
 		os.Exit(1)
 	}

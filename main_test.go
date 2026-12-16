@@ -9,6 +9,7 @@ import (
 
 	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
 	"github.com/stretchr/testify/require"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	runtimev1 "sigs.k8s.io/cluster-api/api/runtime/v1beta2"
@@ -33,6 +34,7 @@ func TestSchemeKnowsEveryTypeTheManagerUses(t *testing.T) {
 		"TalosConfig":                       &bootstrapv1.TalosConfig{},
 		"Machine":                           &clusterv1.Machine{},
 		"ExtensionConfig":                   &runtimev1.ExtensionConfig{},
+		"CustomResourceDefinition":          &apiextensionsv1.CustomResourceDefinition{},
 	} {
 		gvks, _, err := scheme.ObjectKinds(obj)
 		require.NoErrorf(t, err, "%s is not registered in the manager's scheme", name)
