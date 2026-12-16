@@ -70,8 +70,8 @@ not lose them.
 
 The provider migrates its own CRDs when it starts: objects stored as `v1beta1` are rewritten as
 `v1beta2`, and managed fields entries of API versions that are no longer served are removed.
-clusterctl stopped doing both with Cluster API v1.13. The manager's ClusterRole gains `update` and
-`patch` on the provider's two CustomResourceDefinitions for it.
+clusterctl stopped rewriting stored objects with Cluster API v1.13. The manager's ClusterRole
+gains `update` and `patch` on the provider's two CustomResourceDefinitions for it.
 `--skip-crd-migration-phases=StorageVersionMigration,CleanupManagedFields` turns off either step,
 or both.
 

@@ -117,9 +117,9 @@ An upgrade to a release that has `v1beta2` needs no change to existing objects, 
 validation apply to every version. When it starts, the provider also looks after its own
 CustomResourceDefinitions: objects that are still stored in an API version that is no longer the
 storage version are rewritten in the current one, and field ownership recorded for an API version
-that is gone is cleaned up. This is what lets a later release stop serving an old API version
-without a manual migration. `--skip-crd-migration-phases=StorageVersionMigration,CleanupManagedFields`
-turns off either step, or both.
+that is gone is cleaned up. A later release can stop serving an old API version only once nothing
+is stored in it. `--skip-crd-migration-phases=StorageVersionMigration,CleanupManagedFields` turns
+off either step, or both.
 
 ## Building and Installing
 
