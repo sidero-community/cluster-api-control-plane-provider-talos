@@ -39,13 +39,15 @@ This provider's versions are compatible with the following versions of Cluster A
 | Control Plane Provider Talos v1alpha3 (v0.10)|                 |                 |                | ✓                |
 | Control Plane Provider Talos v1alpha3 (v0.11)|                 |                 |                | ✓                |
 | Control Plane Provider Talos v1alpha3 (v0.12)|                 |                 |                | ✓                |
+| Control Plane Provider Talos v1beta2 (v0.13) |                 |                 |                | ✓                |
 
 The `v0.6.x`, `v0.7.x`, `v0.8.x`, `v0.9.x`, `v0.10.x`, `v0.11.x` and `v0.12.x` release series target the Cluster API `v1beta2` contract (CAPI core `v1.12+`; `v0.8.x` and `v0.9.x` are built against `v1.14.2`, `v0.10.x`, `v0.11.x` and `v0.12.x` against `v1.14.3`, which adds Kubernetes 1.37 for management and workload clusters).
+The `v0.13.x` series targets the same contract and is built against CAPI `v1.15.0`.
 Released `v0.5.x` artifacts remain on `v1beta1`; `config/metadata/metadata.yaml` advertises the `v0.6` series as `v1beta2`.
 
 The `v0.8.x` series drops `spec.controlPlaneConfig.init` (deprecated since v0.4.0) and the
 `status.deprecated.v1beta1` block; v1alpha3 clients still see the old-shape status, derived from
-the v1beta2 fields.
+the v1beta2 fields (until `v0.13.x`, which no longer serves `v1alpha3`).
 
 The `v0.9.x` series follows the Kubeadm Control Plane provider's machine lifecycle (see
 [Machine deletion and etcd](#machine-deletion-and-etcd)) and removes the
@@ -70,6 +72,10 @@ The `v0.12.x` series accepts `restrictJoin` in `controlPlaneConfig.controlplane`
 joining Kubernetes to a living Cluster API Machine; it requires the bootstrap provider `v0.11.0`
 or later.
 
+The `v0.13.x` series is built against CAPI `v1.15.0`, adds the API version
+`controlplane.cluster.x-k8s.io/v1beta2` and stops serving `v1alpha3` (see
+[API versions](#api-versions)); it requires the bootstrap provider `v0.13.0` or later.
+
 This provider's versions are able to install and manage the following versions of Kubernetes:
 
 |                                              | v1.16 | v1.17 | v1.18 | v1.19 | v1.20 | v1.21 | v1.22 | v1.23 | v1.24 | v1.25 | v1.26 | v1.27 | v1.28 | v1.29 | v1.30 | v1.31 | v1.32 | v1.33 | v1.34 | v1.35 | v1.36 | v1.37 |
@@ -85,6 +91,7 @@ This provider's versions are able to install and manage the following versions o
 | Control Plane Provider Talos v1alpha3 (v0.10)|       |        |       |       |       |       |       |       |       |       |       |       |       |       | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     |
 | Control Plane Provider Talos v1alpha3 (v0.11)|       |        |       |       |       |       |       |       |       |       |       |       |       |       | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     |
 | Control Plane Provider Talos v1alpha3 (v0.12)|       |        |       |       |       |       |       |       |       |       |       |       |       |       | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     |
+| Control Plane Provider Talos v1beta2 (v0.13) |       |        |       |       |       |       |       |       |       |       |       |       |       |       | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     |
 
 This provider's versions are compatible with the following versions of Talos:
 
@@ -101,47 +108,58 @@ This provider's versions are compatible with the following versions of Talos:
 | Control Plane Provider Talos v1alpha3 (v0.10)|       |        |       |       |       |       |       |       |       |       |       |       |       |       | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     |
 | Control Plane Provider Talos v1alpha3 (v0.11)|       |        |       |       |       |       |       |       |       |       |       |       |       |       | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     |
 | Control Plane Provider Talos v1alpha3 (v0.12)|       |        |       |       |       |       |       |       |       |       |       |       |       |       | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     |
+| Control Plane Provider Talos v1beta2 (v0.13) |       |        |       |       |       |       |       |       |       |       |       |       |       |       | ✓     | ✓     | ✓     | ✓     | ✓     | ✓     |
 
 ### API versions
 
-The provider serves `TalosControlPlane` in three API versions, and `TalosControlPlaneTemplate` in
-the two newer ones:
+The provider serves `TalosControlPlane` and `TalosControlPlaneTemplate` in two API versions:
 
 | API version | Cluster API contract | Notes |
 | ----------- | -------------------- | ----- |
 | `controlplane.cluster.x-k8s.io/v1beta2` | v1beta2 | The version objects are stored in, and the one Cluster API works with. Use it for new manifests. |
 | `controlplane.cluster.x-k8s.io/v1beta1` | v1beta2 | The same `spec` as `v1beta2`; existing manifests keep working unchanged. Its `status` has no `versions`, and does not tell a count of zero `replicas` or `readyReplicas` from a count that was never reported. |
-| `controlplane.cluster.x-k8s.io/v1alpha3` | v1beta1 and older | The upstream shape, converted on the way in and out; fields it does not have are kept in an annotation. |
+| `controlplane.cluster.x-k8s.io/v1alpha3` | | The upstream shape of `TalosControlPlane`. Not served from v0.13 on: the API server refuses a manifest that names it. |
 
 An upgrade to a release that has `v1beta2` needs no change to existing objects, and defaulting and
 validation apply to every version. When it starts, the provider also looks after its own
 CustomResourceDefinitions: objects that are still stored in an API version that is no longer the
 storage version are rewritten in the current one, and field ownership recorded for an API version
-that is gone is cleaned up. A later release can stop serving an old API version only once nothing
-is stored in it. `--skip-crd-migration-phases=StorageVersionMigration,CleanupManagedFields` turns
+that is no longer served is cleaned up. `--skip-crd-migration-phases=StorageVersionMigration,CleanupManagedFields` turns
 off either step, or both.
 
 The machine configuration under `spec.controlPlaneConfig.controlplane` is the bootstrap provider's
 `TalosConfigSpec`, and each API version here takes it from the bootstrap provider's API version of
-the same name: `v1beta2` from `bootstrap.cluster.x-k8s.io/v1beta2`, `v1beta1` from `v1beta1`,
-`v1alpha3` from `v1alpha3`. The provider also reads and writes the TalosConfigs of its machines as
+the same name: `v1beta2` from `bootstrap.cluster.x-k8s.io/v1beta2`, `v1beta1` from `v1beta1`.
+The provider also reads and writes the TalosConfigs of its machines as
 `bootstrap.cluster.x-k8s.io/v1beta2`. It therefore needs a bootstrap provider that serves that API
-version: upgrade the bootstrap provider first, or both together. Next to a bootstrap provider
+version, which is `v0.13.0` or later: upgrade the bootstrap provider first, or both together. Next to a bootstrap provider
 that does not serve it, the control plane provider cannot read or create a TalosConfig: it stops
 updating the status of its TalosControlPlanes, and neither adds, replaces nor updates a machine,
 until the bootstrap provider is upgraded.
 
-The annotation that carries the fields `v1alpha3` does not have comes at a price for server-side
-apply. A TalosControlPlane that a field manager has written through `v1alpha3` (`kubectl get
-taloscontrolplane <name> -o yaml --show-managed-fields` shows each manager with its `apiVersion`)
-keeps such a field when a server-side apply leaves it out: the API server converts the object to
-`v1alpha3` and back to work out what to take away, and the field returns from the annotation.
-`spec.machineTemplate.metadata`, the `readinessGates`, `deletion` and `taints` of
-`spec.machineTemplate.spec`, `spec.remediation`, `spec.machineNamingStrategy`, and the
-`imageFactory`, `restrictJoin` and `resetOnDelete` of the machine configuration are such fields. A new value for
-them is applied as written; to take one away from such an object, remove it with `kubectl edit`
-or a patch. Objects that were only ever written through `v1beta1` and `v1beta2` do not have this
-limit: the two have the same `spec`.
+`v1alpha3`, the upstream shape, is no longer served from v0.13 on. Before upgrading, change every
+`TalosControlPlane` manifest that still names `controlplane.cluster.x-k8s.io/v1alpha3` to
+`v1beta1`, which v0.12 serves as well, or to `v1beta2` after the upgrade. The reference to the
+infrastructure template is written differently there: `spec.infrastructureTemplate` with an
+`apiVersion` becomes `spec.machineTemplate.spec.infrastructureRef` with `apiGroup`, `kind` and
+`name`. Objects that exist need nothing: they are stored in a newer version already, whichever
+version they were written in. The version stays in the CRD, unserved, with its conversion.
+
+The reason is server-side apply. `v1alpha3` has no place for most of the `spec` and carried the
+rest in an annotation, and while a field manager that had written through `v1alpha3` was on a
+TalosControlPlane (`kubectl get taloscontrolplane <name> -o yaml --show-managed-fields` shows
+each manager with its `apiVersion`), an apply could not take such a field away: the API server
+converts the object to every version a field manager wrote in and back to work out what to
+remove, and the field returned from the annotation. The taints of the machine template that a
+Cluster with a managed topology sets were among them. With the version unserved, the provider
+takes those field managers off the objects when it starts, and an apply removes what it leaves
+out again.
+
+A field that only such a field manager had set has no owner afterwards. `kubectl apply`, Helm,
+Cluster API's managed topology and anything else that sends the whole object are not affected. A
+server-side apply of a part of an object is: when it leaves out the last field it owned in a
+struct, the API server removes the struct, and the fields without an owner in it go too. Apply
+the whole object once after the upgrade and its fields have an owner again.
 
 ## Building and Installing
 
@@ -178,7 +196,7 @@ If you are going to use this provider as part of Sidero management plane, please
 on how to install and configure it.
 
 This project can be built simply by running `make release` from the root directory.
-Building requires Go 1.26+ (the `v0.8.x` and `v0.9.x` series depend on CAPI `v1.14.2` / controller-runtime `v0.24`, `v0.10.x`, `v0.11.x` and `v0.12.x` on CAPI `v1.14.3` / controller-runtime `v0.25`).
+Building requires Go 1.26+ (the `v0.8.x` and `v0.9.x` series depend on CAPI `v1.14.2` / controller-runtime `v0.24`, `v0.10.x`, `v0.11.x` and `v0.12.x` on CAPI `v1.14.3` / controller-runtime `v0.25`, `v0.13.x` on CAPI `v1.15.0` / controller-runtime `v0.25`).
 Doing so will create a file called `_out/control-plane-components.yaml`.
 If you wish, you can tweak settings by editing the release yaml.
 This file can then be installed into your management cluster with `kubectl apply -f _out/control-plane-components.yaml`.
@@ -213,7 +231,7 @@ Below is a bare-minimum example.
 A basic config:
 
 ```yaml
-apiVersion: controlplane.cluster.x-k8s.io/v1alpha3
+apiVersion: controlplane.cluster.x-k8s.io/v1beta2
 kind: TalosControlPlane
 metadata:
   name: talos-cp
@@ -273,7 +291,7 @@ It also accepts `restrictJoin` (bootstrap provider v0.11 or later), which ties j
 An example of a more complex config:
 
 ```yaml
-apiVersion: controlplane.cluster.x-k8s.io/v1alpha3
+apiVersion: controlplane.cluster.x-k8s.io/v1beta2
 kind: TalosControlPlane
 metadata:
   name: talos-0

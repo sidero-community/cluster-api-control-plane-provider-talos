@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -122,8 +123,8 @@ func infrastructureRef() clusterv1.ContractVersionedObjectReference {
 	return clusterv1.ContractVersionedObjectReference{APIGroup: infraGroup, Kind: infraKind, Name: "control-plane"}
 }
 
-// One object, three names for it: whichever version it is written in, it is stored as v1beta2 and
-// reads the same in all of them.
+// One object, two names for it: whichever served version it is written in, it is stored as v1beta2 and
+// reads the same in both.
 func TestEveryServedVersionReadsWhatAnotherWrote(t *testing.T) {
 	c := servedVersions(t)
 	ctx := t.Context()
@@ -202,23 +203,6 @@ func TestEveryServedVersionReadsWhatAnotherWrote(t *testing.T) {
 		require.Equal(t, new(int32(0)), hub.Status.ReadyReplicas)
 		require.Equal(t, []clusterv1.StatusVersion{{Version: "v1.34.0", Replicas: 2}, {Version: "v1.35.0", Replicas: 1}}, hub.Status.Versions)
 		require.NotContains(t, hub.Annotations, utilconversion.DataAnnotation)
-
-		oldest := &controlplanev1alpha3.TalosControlPlane{}
-		require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(written), oldest))
-		require.Equal(t, "v1.35.0", oldest.Spec.Version)
-		require.Equal(t, infraKind, oldest.Spec.InfrastructureTemplate.Kind)
-		require.True(t, oldest.Status.Initialized)
-		require.Equal(t, int32(3), oldest.Status.Replicas)
-
-		// A client that still speaks v1alpha3 writes the object back. The fields of the machine
-		// configuration that version has no place for come back out of the annotation.
-		oldest.Labels = map[string]string{"written-through": "v1alpha3"}
-		require.NoError(t, c.Update(ctx, oldest))
-
-		require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(written), hub))
-		require.Equal(t, "v1alpha3", hub.Labels["written-through"])
-		require.Equal(t, config, hub.Spec.ControlPlaneConfig.ControlPlaneConfig)
-		require.NotContains(t, hub.Annotations, utilconversion.DataAnnotation)
 	})
 
 	t.Run("written as v1beta2", func(t *testing.T) {
@@ -242,7 +226,10 @@ func TestEveryServedVersionReadsWhatAnotherWrote(t *testing.T) {
 		require.Equal(t, configV1beta1, read.Spec.ControlPlaneConfig.ControlPlaneConfig)
 	})
 
-	t.Run("written as v1alpha3", func(t *testing.T) {
+	// The API server neither takes nor gives an object in the version that is not served. What a
+	// client of v1alpha3 saw, and what its writes kept, is covered where the version is still
+	// served: in the migration test, before the upgrade.
+	t.Run("v1alpha3 is not served", func(t *testing.T) {
 		written := &controlplanev1alpha3.TalosControlPlane{
 			ObjectMeta: metav1.ObjectMeta{Name: "from-v1alpha3", Namespace: metav1.NamespaceDefault},
 			Spec: controlplanev1alpha3.TalosControlPlaneSpec{
@@ -256,28 +243,32 @@ func TestEveryServedVersionReadsWhatAnotherWrote(t *testing.T) {
 				},
 			},
 		}
-		require.NoError(t, c.Create(ctx, written))
+		err := c.Create(ctx, written)
+		require.Error(t, err)
+		require.True(t, meta.IsNoMatchError(err), "want the version refused as unknown, got: %v", err)
 
-		for _, read := range []client.Object{&controlplanev1beta1.TalosControlPlane{}, &controlplanev1beta2.TalosControlPlane{}} {
-			require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(written), read))
+		err = c.Get(ctx, client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: "from-v1beta2"}, &controlplanev1alpha3.TalosControlPlane{})
+		require.Error(t, err)
+		require.True(t, meta.IsNoMatchError(err), "want the version refused as unknown, got: %v", err)
+
+		require.NoError(t, c.Get(ctx, client.ObjectKey{Name: controlPlaneCRD}, crd))
+
+		served := map[string]bool{}
+		for _, version := range crd.Spec.Versions {
+			served[version.Name] = version.Served
 		}
 
-		hub := &controlplanev1beta2.TalosControlPlane{}
-		require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(written), hub))
-		require.Equal(t, infrastructureRef(), hub.Spec.MachineTemplate.Spec.InfrastructureRef)
-		require.Equal(t, "controlplane", hub.Spec.ControlPlaneConfig.ControlPlaneConfig.GenerateType)
+		require.Equal(t, map[string]bool{"v1alpha3": false, "v1beta1": true, "v1beta2": true}, served)
 	})
 
-	t.Run("a list holds all of them in any version", func(t *testing.T) {
-		for _, list := range []client.ObjectList{
-			&controlplanev1alpha3.TalosControlPlaneList{}, &controlplanev1beta1.TalosControlPlaneList{}, &controlplanev1beta2.TalosControlPlaneList{},
-		} {
+	t.Run("a list holds all of them in either version", func(t *testing.T) {
+		for _, list := range []client.ObjectList{&controlplanev1beta1.TalosControlPlaneList{}, &controlplanev1beta2.TalosControlPlaneList{}} {
 			require.NoError(t, c.List(ctx, list, client.InNamespace(metav1.NamespaceDefault)))
 		}
 
 		list := &controlplanev1beta1.TalosControlPlaneList{}
 		require.NoError(t, c.List(ctx, list, client.InNamespace(metav1.NamespaceDefault)))
-		require.Len(t, list.Items, 3)
+		require.Len(t, list.Items, 2)
 	})
 
 	t.Run("a template reads the same in both of its versions", func(t *testing.T) {

@@ -10,7 +10,6 @@ import (
 	"os"
 	"time"
 
-	bootstrapv1alpha3 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
 	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta2"
 	controlplanev1alpha3 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1alpha3"
 	controlplanev1beta1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
@@ -67,10 +66,10 @@ func init() {
 	// The controllers read and write TalosConfigs in the bootstrap provider's v1beta2, so the
 	// bootstrap provider in the cluster has to serve that version.
 	_ = bootstrapv1.AddToScheme(scheme)
-	// The legacy init-node talosconfig path still reads a v1alpha3-only status field.
-	_ = bootstrapv1alpha3.AddToScheme(scheme)
-	// Every served version has to be known here: the conversion webhook turns the two older ones
-	// into v1beta2, the one the controllers work with and the API server stores.
+	// Every version in the CRD has to be known here, v1alpha3 too although it is no longer served:
+	// the conversion webhook turns the older ones into v1beta2, the one the controllers work with
+	// and the API server stores, and it is asked for v1alpha3 as long as an object is stored in it
+	// or has a field manager that wrote in it.
 	_ = controlplanev1alpha3.AddToScheme(scheme)
 	_ = controlplanev1beta1.AddToScheme(scheme)
 	_ = controlplanev1beta2.AddToScheme(scheme)

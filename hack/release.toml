@@ -61,8 +61,8 @@ TalosControlPlane and TalosControlPlaneTemplate get `controlplane.cluster.x-k8s.
 is the version the provider stores and works with, and the one its CRDs name as the newest that
 implements the Cluster API v1beta2 contract, so Cluster API moves to it on its own.
 
-`v1beta1` stays served, and `v1alpha3` as before; existing objects and manifests need no change,
-and defaulting and validation apply to every version. The `spec` is the same in `v1beta1` and
+`v1beta1` stays served; objects that exist and manifests in `v1beta1` need no change, and
+defaulting and validation apply to both versions. `v1alpha3` is no longer served, see below. The `spec` is the same in `v1beta1` and
 `v1beta2`: `v1beta1` keeps the fields it was released with, and the two fields this release
 adds, `spec.machineTemplate.spec.taints` and the `resetOnDelete` of the machine configuration, are
 added to both. What is new in the `status` is in `v1beta2` alone: `status.versions`, and `replicas` and `readyReplicas` that tell a count of zero from a
@@ -78,11 +78,11 @@ or both.
 
 The machine configuration in `spec.controlPlaneConfig.controlplane` is the bootstrap provider's
 `TalosConfigSpec`, and `v1beta2` takes it from the bootstrap provider's own new API version,
-`bootstrap.cluster.x-k8s.io/v1beta2`; `v1beta1` and `v1alpha3` keep the one of the bootstrap
-provider's version of the same name. The two newer ones have the same fields. The provider also
-reads and writes the TalosConfigs of its machines in that version now, so **it needs a bootstrap
-provider that serves `bootstrap.cluster.x-k8s.io/v1beta2`**. Upgrade the bootstrap provider
-first, or both together. Next to a bootstrap provider that does not serve it, the status of a
+`bootstrap.cluster.x-k8s.io/v1beta2`; `v1beta1` keeps the one of the bootstrap provider's
+`v1beta1`. The two have the same fields. The provider also reads and writes the TalosConfigs of
+its machines in that version now, so **it needs a bootstrap provider that serves
+`bootstrap.cluster.x-k8s.io/v1beta2`: v0.13.0 or later**. Upgrade the bootstrap provider first,
+or both together. Next to a bootstrap provider that does not serve it, the status of a
 TalosControlPlane is no longer updated and no machine is added, replaced or updated.
 
 `controlPlaneConfig.controlplane` gains `resetOnDelete` with the newer bootstrap provider types.
@@ -93,6 +93,47 @@ configuration, and rolls the control plane like any other.
 For Go clients: the kinds' conditions, constants, webhooks and helpers moved from `api/v1beta1`
 to `api/v1beta2`; `api/v1beta1` keeps the types. `api/v1beta2` embeds the `TalosConfigSpec` of
 the bootstrap provider's `api/v1beta2`.
+"""
+
+[notes.b-v1alpha3-unserved]
+    title = "v1alpha3 is no longer served (action required)"
+        description = """\
+`controlplane.cluster.x-k8s.io/v1alpha3` is no longer served. The API server refuses a manifest
+that names it, and a GitOps source that still does stops working.
+
+**Before upgrading**, change every `TalosControlPlane` manifest from `v1alpha3` to `v1beta1`,
+which v0.12 serves as well, so the change can be made ahead of the upgrade. The reference to the
+infrastructure template is written differently there: `spec.infrastructureTemplate` with an
+`apiVersion` becomes `spec.machineTemplate.spec.infrastructureRef` with `apiGroup`, `kind` and
+`name`. After the upgrade `v1beta2` is the version to use. `TalosControlPlaneTemplate` never had
+a `v1alpha3`.
+
+Objects that exist need nothing: they are stored in a newer version whichever version they were
+written in. The version stays in the CRD, unserved, together with its conversion.
+
+The reason is server-side apply. `v1alpha3` has no place for most of the spec and carried the
+rest in an annotation, and as long as a TalosControlPlane had a field manager that had written
+it in `v1alpha3`, an apply could not take away a field that `v1alpha3` lacks: the API server
+restored it from the annotation. The taints a Cluster with a managed topology sets were among
+those fields. With the version unserved the provider removes those field managers from the
+objects (the `CleanupManagedFields` phase of the CRD migration), and an apply removes what it
+leaves out again.
+
+A field that only such a field manager had set has no owner afterwards. `kubectl apply`, Helm,
+Cluster API's managed topology and anything else that sends the whole object are not affected. A
+server-side apply of a part of an object is: when it leaves out the last field it owned in a
+struct, the API server removes the struct, and the fields without an owner in it go too. Apply
+the whole object once after the upgrade and its fields have an owner again.
+
+The CRD no longer carries the contract labels `cluster.x-k8s.io/v1alpha3`, `v1alpha4` and
+`v1beta1`, which named `v1alpha3` as the version for Cluster API releases older than v1.11.
+
+One thing is not rewritten: owner references. A Machine, a secret or a TalosConfig that v0.5 or
+an older release created may still name its TalosControlPlane as `controlplane.cluster.x-k8s.io/v1alpha3`,
+and the garbage collector cannot follow a reference to a version that is not served: such an
+object is no longer deleted along with its TalosControlPlane. Releases from v0.6 on wrote
+`v1beta1`. `kubectl get machines,secrets,talosconfigs -A -o json | grep -c
+'controlplane.cluster.x-k8s.io/v1alpha3'` says whether a cluster has any.
 """
 
 [notes.ba-contract]
@@ -199,5 +240,5 @@ A TalosConfig that kept a field in this way loses it with its next in-place upda
 * `k8s.io/*` v0.37.2 → v0.37.3
 
 The bootstrap provider (`github.com/sidero-community/cluster-api-bootstrap-provider-talos`) moves
-from v0.11.1 to its `main` at 4ea5545, which has `api/v1beta2`; only its API packages are used.
+from v0.11.1 to v0.13.0, which has `api/v1beta2`; only its API packages are used.
 """

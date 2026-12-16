@@ -22,6 +22,7 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -200,11 +201,83 @@ func setStorageVersion(crd *apiextensionsv1.CustomResourceDefinition, version st
 	}
 }
 
+// setServed says whether crd serves version, if it has it.
+func setServed(crd *apiextensionsv1.CustomResourceDefinition, version string, served bool) {
+	for i := range crd.Spec.Versions {
+		if crd.Spec.Versions[i].Name == version {
+			crd.Spec.Versions[i].Served = served
+		}
+	}
+}
+
+// managedIn lists the API versions the field managers of obj wrote it in.
+func managedIn(obj client.Object) []string {
+	versions := make([]string, 0, len(obj.GetManagedFields()))
+
+	for _, entry := range obj.GetManagedFields() {
+		versions = append(versions, entry.APIVersion)
+	}
+
+	return versions
+}
+
+// applyTaints applies a control plane the way a Cluster with a managed topology does: the whole
+// spec, with the taints of the machine template or without them. It returns the taints the
+// control plane has afterwards.
+//
+// The whole spec matters. Once the migrator has taken a field manager away, the fields only it
+// set belong to nobody, and the API server removes a struct together with the last field in it
+// that the applying manager owned and now leaves out: an apply of the version and the taints
+// alone would take the infrastructure reference away with the taints.
+func applyTaints(t *testing.T, c client.Client, key client.ObjectKey, infrastructureRef clusterv1.ContractVersionedObjectReference, taints ...clusterv1.MachineTaint) []clusterv1.MachineTaint {
+	t.Helper()
+
+	machineTemplate := map[string]any{
+		"infrastructureRef": map[string]any{
+			"apiGroup": infrastructureRef.APIGroup, "kind": infrastructureRef.Kind, "name": infrastructureRef.Name,
+		},
+	}
+
+	if len(taints) > 0 {
+		list := make([]any, 0, len(taints))
+
+		for _, taint := range taints {
+			item, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&taint)
+			require.NoError(t, err)
+
+			list = append(list, item)
+		}
+
+		machineTemplate["taints"] = list
+	}
+
+	intent := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": controlplanev1.GroupVersion.String(),
+		"kind":       "TalosControlPlane",
+		"metadata":   map[string]any{"namespace": key.Namespace, "name": key.Name},
+		"spec": map[string]any{
+			"replicas":           int64(1),
+			"version":            "v1.35.0",
+			"machineTemplate":    map[string]any{"spec": machineTemplate},
+			"controlPlaneConfig": map[string]any{"controlplane": map[string]any{"generateType": "controlplane"}},
+		},
+	}}
+
+	require.NoError(t, c.Apply(t.Context(), client.ApplyConfigurationFromUnstructured(intent), client.FieldOwner("capi-topology"), client.ForceOwnership))
+
+	hub := &controlplanev1.TalosControlPlane{}
+	require.NoError(t, c.Get(t.Context(), key, hub))
+
+	return hub.Spec.MachineTemplate.Spec.Taints
+}
+
 // TestMigratorRewritesObjectsStoredInAnOldVersion runs the migrator the way an upgrade meets it:
-// against an API server that holds objects written while v1beta1 was the storage version, with
-// the provider's conversion and admission webhooks behind the CRDs. The migrator reads every
-// stored object in the new storage version and writes it back, so both have to let it through. It
-// needs envtest's binaries (KUBEBUILDER_ASSETS), and is skipped without them.
+// against an API server that holds objects written while v1beta1 was the storage version and
+// v1alpha3 was served, with the provider's conversion and admission webhooks behind the CRDs. The
+// migrator reads every stored object in the new storage version and writes it back, so both have
+// to let it through. It also takes the field managers that wrote in v1alpha3 off the objects, now
+// that the version is not served, and with them what kept a server-side apply from taking a field
+// away. It needs envtest's binaries (KUBEBUILDER_ASSETS), and is skipped without them.
 func TestMigratorRewritesObjectsStoredInAnOldVersion(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("set KUBEBUILDER_ASSETS to run the CRD migrator against an API server")
@@ -224,9 +297,11 @@ func TestMigratorRewritesObjectsStoredInAnOldVersion(t *testing.T) {
 		return gk.Group + "/v1beta1", nil
 	})
 
+	// The CRDs as the release before had them.
 	crds := providerCRDs(t)
 	for _, crd := range crds {
 		setStorageVersion(crd, "v1beta1")
+		setServed(crd, "v1alpha3", true)
 	}
 
 	env := &envtest.Environment{
@@ -302,6 +377,23 @@ func TestMigratorRewritesObjectsStoredInAnOldVersion(t *testing.T) {
 	controlPlane.Status.Version = new("v1.35.0")
 	require.NoError(t, c.Status().Update(ctx, controlPlane))
 
+	// A client that still spoke v1alpha3 could read the object and write it back. The fields of
+	// the machine configuration that version has no place for came back out of the annotation.
+	throughOldest := &controlplanev1alpha3.TalosControlPlane{}
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(controlPlane), throughOldest))
+	require.Equal(t, "v1.35.0", throughOldest.Spec.Version)
+	require.Equal(t, infrastructureRef.Kind, throughOldest.Spec.InfrastructureTemplate.Kind)
+	require.Equal(t, int32(3), throughOldest.Status.Replicas)
+
+	throughOldest.Labels = map[string]string{"written-through": "v1alpha3"}
+	require.NoError(t, c.Update(ctx, throughOldest))
+
+	written := &controlplanev1.TalosControlPlane{}
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(controlPlane), written))
+	require.Equal(t, "v1alpha3", written.Labels["written-through"])
+	require.Equal(t, config, written.Spec.ControlPlaneConfig.ControlPlaneConfig)
+	require.NotContains(t, written.Annotations, utilconversion.DataAnnotation)
+
 	oldest := &controlplanev1alpha3.TalosControlPlane{
 		ObjectMeta: metav1.ObjectMeta{Name: "from-v1alpha3", Namespace: metav1.NamespaceDefault},
 		Spec: controlplanev1alpha3.TalosControlPlaneSpec{
@@ -316,6 +408,16 @@ func TestMigratorRewritesObjectsStoredInAnOldVersion(t *testing.T) {
 		},
 	}
 	require.NoError(t, c.Create(ctx, oldest))
+	require.Contains(t, managedIn(oldest), controlplanev1alpha3.GroupVersion.String(), "the control plane is meant to be one a client wrote in v1alpha3")
+
+	// What a field manager at v1alpha3 costs: a server-side apply sets the taints of the machine
+	// template on this control plane, and cannot take them away again. The API server converts the
+	// object to v1alpha3 and back to work out what to remove, and the taints, which v1alpha3 has
+	// no place for, return from the annotation the conversion keeps them in.
+	dedicated := clusterv1.MachineTaint{Key: "example.com/dedicated", Effect: corev1.TaintEffectNoSchedule, Propagation: clusterv1.MachineTaintPropagationAlways}
+
+	require.Len(t, applyTaints(t, c, client.ObjectKeyFromObject(oldest), infrastructureRef, dedicated), 1)
+	require.Len(t, applyTaints(t, c, client.ObjectKeyFromObject(oldest), infrastructureRef), 1, "the limit of v1alpha3 is meant to show here; if it does not, this test proves nothing")
 
 	template := &controlplanev1beta1.TalosControlPlaneTemplate{
 		ObjectMeta: metav1.ObjectMeta{Name: "from-v1beta1", Namespace: metav1.NamespaceDefault},
@@ -327,14 +429,15 @@ func TestMigratorRewritesObjectsStoredInAnOldVersion(t *testing.T) {
 	}
 	require.NoError(t, c.Create(ctx, template))
 
-	// What an upgrade of the provider does: v1beta2 becomes the storage version, and the CRDs
-	// record that objects of both versions may be stored.
+	// What an upgrade of the provider does: v1beta2 becomes the storage version, v1alpha3 is no
+	// longer served, and the CRDs record that objects of both versions may be stored.
 	crd := &apiextensionsv1.CustomResourceDefinition{}
 
 	for _, generated := range crds {
 		require.NoError(t, c.Get(ctx, client.ObjectKey{Name: generated.Name}, crd))
 		require.Equal(t, apiextensionsv1.WebhookConverter, crd.Spec.Conversion.Strategy, "the versions are meant to convert through the provider")
 		setStorageVersion(crd, "v1beta2")
+		setServed(crd, "v1alpha3", false)
 		require.NoError(t, c.Update(ctx, crd))
 		require.EventuallyWithT(t, func(collect *assert.CollectT) {
 			require.NoError(collect, c.Get(ctx, client.ObjectKey{Name: generated.Name}, crd))
@@ -384,4 +487,25 @@ func TestMigratorRewritesObjectsStoredInAnOldVersion(t *testing.T) {
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(template), hubTemplate))
 	assert.Equal(t, config, hubTemplate.Spec.Template.Spec.ControlPlaneConfig.ControlPlaneConfig)
 	assert.Equal(t, int64(1), hubTemplate.Generation)
+
+	// Nobody is left on the control planes who wrote in the version that is not served any more.
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		list := &controlplanev1.TalosControlPlaneList{}
+		require.NoError(collect, c.List(ctx, list))
+		assert.Len(collect, list.Items, 2)
+
+		for i := range list.Items {
+			assert.NotContains(collect, managedIn(&list.Items[i]), controlplanev1alpha3.GroupVersion.String(), list.Items[i].Name)
+			assert.NotEmpty(collect, list.Items[i].ManagedFields, list.Items[i].Name)
+		}
+	}, time.Minute, 500*time.Millisecond)
+
+	// And so a server-side apply takes away what it leaves out, on the control plane that could
+	// not be rid of its taints before.
+	require.Len(t, applyTaints(t, c, client.ObjectKeyFromObject(oldest), infrastructureRef, dedicated), 1)
+	require.Empty(t, applyTaints(t, c, client.ObjectKeyFromObject(oldest), infrastructureRef))
+
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(oldest), hub))
+	assert.Equal(t, infrastructureRef, hub.Spec.MachineTemplate.Spec.InfrastructureRef, "and nothing else")
+	assert.Equal(t, "controlplane", hub.Spec.ControlPlaneConfig.ControlPlaneConfig.GenerateType)
 }

@@ -1,7 +1,7 @@
 # Copied from https://github.com/siderolabs/cluster-api-templates/blob/e4fd469c1da66ea8ae8e402dda6aad15591ff3ad/aws/standard/standard.yaml
-# with the worker generateType changed from "join" to "worker": CABPT v0.7 converts the v1alpha3
-# TalosConfigTemplate to v1beta1 verbatim, and the v1beta1 schema rejects "join".
-# The Cluster, MachineDeployment and MachineHealthCheck are converted to cluster.x-k8s.io/v1beta2.
+# with the worker generateType changed from "join" to "worker", which is what the schema takes.
+# The Cluster, MachineDeployment and MachineHealthCheck are converted to cluster.x-k8s.io/v1beta2,
+# and the TalosControlPlane and the TalosConfigTemplate to their v1beta2: v1alpha3 is not served.
 ## Cluster configs
 apiVersion: cluster.x-k8s.io/v1beta2
 kind: Cluster
@@ -64,7 +64,7 @@ spec:
       publicIP: true
       iamInstanceProfile: ${AWS_CONTROL_PLANE_IAM_PROFILE}
 ---
-apiVersion: controlplane.cluster.x-k8s.io/v1alpha3
+apiVersion: controlplane.cluster.x-k8s.io/v1beta2
 kind: TalosControlPlane
 metadata:
   name: ${CLUSTER_NAME}-controlplane
@@ -72,11 +72,12 @@ metadata:
 spec:
   version: v${KUBERNETES_VERSION}
   replicas: ${CONTROL_PLANE_MACHINE_COUNT}
-  infrastructureTemplate:
-    kind: AWSMachineTemplate
-    apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
-    name: ${CLUSTER_NAME}-controlplane
-    namespace: ${NAMESPACE}
+  machineTemplate:
+    spec:
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: AWSMachineTemplate
+        name: ${CLUSTER_NAME}-controlplane
   controlPlaneConfig:
     controlplane:
       generateType: controlplane
@@ -94,7 +95,7 @@ spec:
                 - https://raw.githubusercontent.com/siderolabs/cluster-api-templates/main/aws/manifests/ccm.yaml
 ---
 ## Worker deployment configs
-apiVersion: bootstrap.cluster.x-k8s.io/v1alpha3
+apiVersion: bootstrap.cluster.x-k8s.io/v1beta2
 kind: TalosConfigTemplate
 metadata:
   name: ${CLUSTER_NAME}-workers
