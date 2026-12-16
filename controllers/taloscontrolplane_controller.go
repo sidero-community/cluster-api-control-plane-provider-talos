@@ -1132,11 +1132,16 @@ func (r *TalosControlPlaneReconciler) reconcileMachines(ctx context.Context, clu
 		slices.Sort(updating)
 
 		logger.Info("waiting for machines to be updated in place", "machines", updating, "outdated", waiting.Names())
+		message := fmt.Sprintf("Updating %s in place", strings.Join(updating, ", "))
+		if len(waiting) > 0 {
+			message += fmt.Sprintf(" (%d replicas with outdated spec waiting)", len(waiting))
+		}
+
 		conditions.Set(controlPlane.TCP, metav1.Condition{
 			Type:    string(controlplanev1.MachinesSpecUpToDateCondition),
 			Status:  metav1.ConditionFalse,
 			Reason:  controlplanev1.InPlaceUpdateInProgressReason,
-			Message: fmt.Sprintf("Updating %s in place (%d replicas with outdated spec waiting)", strings.Join(updating, ", "), len(waiting)),
+			Message: message,
 		})
 
 		return ctrl.Result{}, nil

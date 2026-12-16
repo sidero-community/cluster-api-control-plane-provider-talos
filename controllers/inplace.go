@@ -292,20 +292,54 @@ func (r *TalosControlPlaneReconciler) reconcileInPlaceUpdates(
 		return decision, nil
 	}
 
+	// Finish a trigger that stopped half way, as KubeadmControlPlane does. Triggering an update is
+	// several writes, the mark on the Machine first and the pending UpdateMachine hook last, and
+	// Cluster API does nothing with a marked Machine until that hook is pending: left alone, the
+	// Machine would stay marked, and waited for, for good. The extension agreed to this update
+	// when it was triggered and is not asked again.
+	for _, machine := range machinesToCompleteTrigger(controlPlane.Machines).SortedByCreationTimestamp() {
+		r.Log.WithValues("machine", klog.KObj(machine)).Info("completing the trigger of an in-place update")
+
+		plan, err := r.buildInPlacePlan(ctx, tcp, controlPlane, machine)
+		if err != nil {
+			return decision, fmt.Errorf("failed to complete triggering the in-place update of %s: %w", klog.KObj(machine), err)
+		}
+
+		// The Machine is marked already, with what was decided then: affectsAvailability is not
+		// written again.
+		if err := r.triggerInPlaceUpdate(ctx, plan, true); err != nil {
+			return decision, fmt.Errorf("failed to complete triggering the in-place update of %s: %w", klog.KObj(machine), err)
+		}
+	}
+
 	// Machines already mid-update stay claimed so the rollout path leaves them alone until
 	// the core Machine controller clears the annotation.
 	//
 	// Every Machine of the control plane is looked at, not only the outdated ones: triggering
 	// the update writes the desired spec, so a Machine that is being updated is as a rule no
 	// longer outdated. It is still the one whose node may go down any moment. A Machine that is
-	// on its way out is left out, as it always was; Cluster API stops updating it, and nothing
-	// would end the wait for it.
+	// on its way out is not waited for as one that is updating, since Cluster API stops updating
+	// it; it is waited for as one that is leaving, below.
 	decision.claimed = machinesUpdatingInPlace(controlPlane.Machines)
 
 	// One control plane machine at a time. An in-place update can reboot the node (a Talos
 	// upgrade always does), so concurrent updates would risk etcd quorum. The remaining
 	// outdated Machines wait; they are offered again once this one has finished.
 	if len(decision.claimed) > 0 {
+		return decision, nil
+	}
+
+	// And none while a Machine is being deleted, which is what the preflight checks hold every
+	// scale operation to. The health checks below leave a deleting Machine out and count its etcd
+	// member as present, and that member may be down: it is, when the Machine was remediated in
+	// the middle of its own update. Taking another node down then costs etcd its quorum. The
+	// deletion ends with the Machine gone, which brings the control plane back.
+	if deleting := controlPlane.Machines.Filter(collections.HasDeletionTimestamp); len(deleting) > 0 {
+		names := deleting.Names()
+		slices.Sort(names)
+
+		r.Log.Info("deferring in-place updates, a machine is being deleted", "deleting", names)
+
 		return decision, nil
 	}
 
@@ -691,6 +725,18 @@ func machineList(machines collections.Machines) []clusterv1.Machine {
 // deleted.
 func machinesUpdatingInPlace(machines collections.Machines) collections.Machines {
 	return machines.Filter(collections.Not(collections.HasDeletionTimestamp), isUpdatingInPlace)
+}
+
+// machinesToCompleteTrigger returns the Machines whose in-place update was begun and never
+// released to Cluster API: marked as updating, without a pending UpdateMachine hook. Cluster API
+// removes the mark before it clears the hook, so this is never the state of an update that is
+// completing. A Machine that is being deleted is left as it is.
+func machinesToCompleteTrigger(machines collections.Machines) collections.Machines {
+	return machines.Filter(collections.Not(collections.HasDeletionTimestamp), func(machine *clusterv1.Machine) bool {
+		_, marked := machine.Annotations[clusterv1.UpdateInProgressAnnotation]
+
+		return marked && !hooks.IsPending(runtimehooksv1.UpdateMachine, machine)
+	})
 }
 
 // isUpdatingInPlace reports whether a Machine is mid in-place update.

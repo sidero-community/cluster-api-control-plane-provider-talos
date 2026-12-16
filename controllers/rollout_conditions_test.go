@@ -16,6 +16,7 @@ import (
 	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
+	runtimev1 "sigs.k8s.io/cluster-api/api/runtime/v1beta2"
 	"sigs.k8s.io/cluster-api/controllers/clustercache"
 	"sigs.k8s.io/cluster-api/util/collections"
 	"sigs.k8s.io/cluster-api/util/conditions"
@@ -449,6 +450,7 @@ func TestScalingUpCondition_SaysWhatTheScaleUpIsWaitingFor(t *testing.T) {
 
 	m1 := f.get(t, "m1")
 	delete(m1.Annotations, clusterv1.UpdateInProgressAnnotation)
+	delete(m1.Annotations, runtimev1.PendingHooksAnnotation)
 	require.NoError(t, f.r.Update(context.Background(), m1))
 
 	m2 := f.get(t, "m2")

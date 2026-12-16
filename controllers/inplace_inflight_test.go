@@ -15,10 +15,12 @@ import (
 	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
+	runtimev1 "sigs.k8s.io/cluster-api/api/runtime/v1beta2"
 	"sigs.k8s.io/cluster-api/pkg/features"
 	"sigs.k8s.io/cluster-api/util/collections"
 	"sigs.k8s.io/cluster-api/util/conditions"
 
+	cabptv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
 	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta2"
 )
 
@@ -34,7 +36,7 @@ func TestReconcileInPlaceUpdates_HoldsOthersWhileAMachineThatHasTheNewSpecIsStil
 
 	// machine-2 was triggered: it has the desired spec and is marked as updating.
 	second.Spec.Version = f.tcp.Spec.Version
-	second.Annotations = map[string]string{clusterv1.UpdateInProgressAnnotation: ""}
+	second.Annotations = triggered()
 
 	decision, err := f.reconciler.reconcileInPlaceUpdates(
 		context.Background(), f.tcp, f.controlPlane, collections.FromMachines(f.machine))
@@ -45,24 +47,116 @@ func TestReconcileInPlaceUpdates_HoldsOthersWhileAMachineThatHasTheNewSpecIsStil
 	assert.Empty(t, decision.rollout, "and none is replaced")
 }
 
-// A Machine that is on its way out does not keep the others waiting: Cluster API stops calling
-// the update hook for it, and nothing would ever end the wait.
-func TestReconcileInPlaceUpdates_ADeletingMachineThatWasUpdatingHoldsNoOne(t *testing.T) {
+// triggered is what a Machine carries from the moment its in-place update was triggered until
+// Cluster API completes it: the mark that the update is under way, and the pending hook that
+// lets Cluster API call the extension.
+func triggered() map[string]string {
+	return map[string]string{
+		clusterv1.UpdateInProgressAnnotation: "",
+		runtimev1.PendingHooksAnnotation:     "UpdateMachine",
+	}
+}
+
+// No in-place update is started while a control plane Machine is on its way out. Its etcd member
+// is still a member, and may be the one that is down: the member of a Machine that is remediated
+// in the middle of its own update. Taking the node of another Machine down then leaves one of
+// three members up. The wait ends when the Machine is gone.
+//
+// The deletion of a Machine used to hold nobody: one that was being updated was left out of the
+// wait for updates in flight, and nothing else looked at deletions before an update was started.
+func TestReconcileInPlaceUpdates_StartsNoUpdateWhileAMachineIsBeingDeleted(t *testing.T) {
 	utilfeature.SetFeatureGateDuringTest(t, features.Gates, features.InPlaceUpdates, true)
 
-	f := newInPlaceFixture(t, nil)
-	second, _ := f.healthyControlPlane()
+	for name, leaving := range map[string]map[string]string{
+		"that was being updated itself": triggered(),
+		"that was not":                  nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newInPlaceFixture(t, nil)
+			second, _ := f.healthyControlPlane()
 
-	second.Spec.Version = f.tcp.Spec.Version
-	second.Annotations = map[string]string{clusterv1.UpdateInProgressAnnotation: ""}
-	second.DeletionTimestamp = ptr.To(metav1.Now())
+			second.Spec.Version = f.tcp.Spec.Version
+			second.Annotations = leaving
+			second.DeletionTimestamp = ptr.To(metav1.Now())
 
-	decision, err := f.reconciler.reconcileInPlaceUpdates(
-		context.Background(), f.tcp, f.controlPlane, collections.FromMachines(f.machine))
+			decision, err := f.reconciler.reconcileInPlaceUpdates(
+				context.Background(), f.tcp, f.controlPlane, collections.FromMachines(f.machine))
+
+			require.NoError(t, err)
+			assert.Zero(t, f.caller.calls, "the extension is not asked about machine-1")
+			assert.Empty(t, decision.claimed)
+			assert.Empty(t, decision.rollout, "and machine-1 is not replaced instead")
+			assertNotTriggered(t, f.storedMachine(t))
+
+			// It is the deletion that held the update back: without it, the same control plane
+			// gives machine-1 its turn.
+			second.DeletionTimestamp = nil
+			second.Annotations = nil
+
+			decision, err = f.reconciler.reconcileInPlaceUpdates(
+				context.Background(), f.tcp, f.controlPlane, collections.FromMachines(f.machine))
+
+			require.NoError(t, err)
+			assert.Equal(t, 1, f.caller.calls)
+			assert.ElementsMatch(t, []string{"machine-1"}, decision.claimed.Names())
+		})
+	}
+}
+
+// Triggering an in-place update is several writes: the mark on the Machine, the desired
+// InfraMachine, TalosConfig and Machine, and last the pending hook that lets Cluster API begin.
+// When the controller stops in between, the Machine is marked and Cluster API waits for a hook
+// that nobody is going to mark pending. The trigger is completed, or the control plane would wait
+// for that Machine for good.
+func TestReconcileInPlaceUpdates_CompletesATriggerThatStoppedHalfWay(t *testing.T) {
+	utilfeature.SetFeatureGateDuringTest(t, features.Gates, features.InPlaceUpdates, true)
+
+	for name, written := range map[string]bool{
+		"after the mark, before the desired spec was written": false,
+		"after the desired spec, before the hook was pending": true,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newInPlaceFixture(t, map[string]string{clusterv1.UpdateInProgressAnnotation: `{"affectsAvailability":false}`})
+			second := f.addMachine("machine-2", nil)
+
+			if written {
+				f.machine.Spec.Version = f.tcp.Spec.Version
+				require.NoError(t, f.reconciler.Update(context.Background(), f.machine))
+			}
+
+			outdated := f.controlPlane.MachinesNeedingRollout()
+			require.True(t, outdated.Has(second))
+
+			decision, err := f.reconciler.reconcileInPlaceUpdates(context.Background(), f.tcp, f.controlPlane, outdated)
+
+			require.NoError(t, err)
+			assert.Zero(t, f.caller.calls, "the extension agreed to this update before; it is not asked again, nor about machine-2")
+			assert.ElementsMatch(t, []string{"machine-1"}, decision.claimed.Names())
+			assert.Empty(t, decision.rollout)
+
+			stored := f.storedMachine(t)
+			assert.Equal(t, f.tcp.Spec.Version, stored.Spec.Version)
+			assert.Contains(t, stored.Annotations[runtimev1.PendingHooksAnnotation], "UpdateMachine", "Cluster API can begin")
+			assert.JSONEq(t, `{"affectsAvailability":false}`, stored.Annotations[clusterv1.UpdateInProgressAnnotation], "what was decided when the update was triggered stands")
+
+			var talosConfig cabptv1.TalosConfig
+			require.NoError(t, f.reconciler.Get(context.Background(), ctrlKey("default", "machine-1"), &talosConfig))
+			assert.Contains(t, talosConfig.Annotations, clusterv1.UpdateInProgressAnnotation)
+		})
+	}
+}
+
+// A Machine that is on its way out is not completed: Cluster API does not update it any more.
+func TestReconcileInPlaceUpdates_DoesNotCompleteTheTriggerOfAMachineThatIsBeingDeleted(t *testing.T) {
+	utilfeature.SetFeatureGateDuringTest(t, features.Gates, features.InPlaceUpdates, true)
+
+	f := newInPlaceFixture(t, map[string]string{clusterv1.UpdateInProgressAnnotation: ""})
+	f.machine.DeletionTimestamp = ptr.To(metav1.Now())
+
+	_, err := f.reconciler.reconcileInPlaceUpdates(context.Background(), f.tcp, f.controlPlane, collections.New())
 
 	require.NoError(t, err)
-	assert.Equal(t, 1, f.caller.calls)
-	assert.ElementsMatch(t, []string{"machine-1"}, decision.claimed.Names())
+	assert.NotContains(t, f.storedMachine(t).Annotations, runtimev1.PendingHooksAnnotation)
 }
 
 // markUpdatingInPlace is what triggering an in-place update leaves on a Machine of the hold
@@ -78,6 +172,7 @@ func markUpdatingInPlace(t *testing.T, f *preTerminateFixture, name string) {
 	}
 
 	machine.Annotations[clusterv1.UpdateInProgressAnnotation] = ""
+	machine.Annotations[runtimev1.PendingHooksAnnotation] = "UpdateMachine"
 
 	require.NoError(t, f.r.Update(context.Background(), machine))
 }
@@ -115,6 +210,7 @@ func TestReconcileMachines_DoesNotScaleWhileAMachineIsUpdatingInPlace(t *testing
 
 			m1 := f.get(t, "m1")
 			delete(m1.Annotations, clusterv1.UpdateInProgressAnnotation)
+			delete(m1.Annotations, runtimev1.PendingHooksAnnotation)
 			require.NoError(t, f.r.Update(context.Background(), m1))
 
 			markUpdatingInPlace(t, f, "m2")
